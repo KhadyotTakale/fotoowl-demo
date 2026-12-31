@@ -37,7 +37,7 @@ Each phase solves one part of the problem and ends with something that works. Do
 
 **Tasks**
 - [x] 0.1 Create the folders from `docs/ARCHITECTURE.md`, `.gitignore` and `.env.example`. *Check: `git status` shows no photos, keys or model files.*
-- [ ] 0.2 Start FastAPI and Next.js. *Check: the web page shows "Backend connected".*
+- [x] 0.2 Start FastAPI and Next.js. *Check: the web page shows "Backend connected".*
 - [ ] 0.3 Create the config file for models, prompts and thresholds, and the storage module. *Check: a test saves a small image and reads it back.*
 - [ ] 0.4 Download the YuNet and SFace files with a script. *Check: a test photo gives at least one face.*
 - [ ] 0.5 Write the AI check script. *Check: it passes for OpenCLIP, YuNet, SFace, GPT-OSS and Qwen, and prints the current free limits if they can be read.*
