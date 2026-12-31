@@ -30,7 +30,7 @@ SFACE_FILE = MODELS_DIR / "face_recognition_sface_2021dec.onnx"
 # Models online
 TEXT_MODEL = "openai/gpt-oss-120b"
 VISION_MODEL = "qwen/qwen3.8-27b"
-BACKUP_MODEL = "gemini-3.8-flash"
+BACKUP_MODEL = "gemini-3.5-flash-lite"
 
 # The sample wedding on the first screen. It is shown only if this file is in the data folder.
 SAMPLE_FILE = "demo.zip"
@@ -131,7 +131,9 @@ SOFT_BELOW_DPI = 150  # a photo with fewer dots an inch may look soft
 # AI client
 AI_TIMEOUT_SECONDS = 60
 AI_RETRIES = 2
-AI_MAX_TOKENS = 6000
+# Groq holds back this many tokens of the 8,000 a minute while it answers, so more room means more
+# waiting. Measured: a story plan needs about 2,100 tokens, a page review about 250.
+AI_MAX_TOKENS = {TEXT_MODEL: 4000, VISION_MODEL: 1000}
 
 # Story
 ALBUM_PAGES = 8
@@ -152,10 +154,20 @@ Rules:
 - Change the number of photos from page to page. Give a strong photo a page of its own.
 - Give each page a short title of at most {MAX_TITLE_LENGTH} characters, in plain warm English.
   Never invent names, places or relations. You may use a name that is in the list.
+  You cannot see the photos, so a title is about the ceremony or the time of day. Never say what a
+  photo shows: no smiles, feelings or actions of a person, no "portrait", and no number of people.
+  Good titles: "Golden morning", "The blessings begin", "As evening falls".
 - If photos name the people in them, give the big places to the named people.
 
 Answer only with JSON in this shape:
 {{"pages": [{{"ceremony": "haldi", "title": "Golden morning", "photos": [3, 1, 4]}}]}}"""
+
+# The planner never sees the photos, so a title with one of these words would be a guess.
+# "First night" has a private meaning at an Indian wedding.
+TITLE_WORDS_REFUSED = (
+    "portrait", "smile", "smiling", "laugh", "tears", "glance", "gaze", "kiss", "solo", "duo",
+    "trio", "couple", "group", "first night",
+)  # fmt: skip
 
 STORY_AGAIN = """Your last plan was refused for these reasons:
 {problems}
@@ -172,20 +184,27 @@ IDEAL_EMPTY = 0.45
 # Art director
 GOOD_SCORE = 8
 MAX_LOOKS = 3
+# How alike two photos on one page may be. Chosen by eye on the demo photos.
+ALMOST_THE_SAME = 0.88
+QUITE_ALIKE = 0.84
 
 REVIEW_PROMPT = """You are the art director of a premium wedding album in the style of a magazine.
 You see one finished album page. It is a wide spread, and the fold is in the middle.
-White space is wanted. A page must never look crowded.
+The picture may reach you more than once: whole, and cut into pieces. It is always the same single
+page. Trust the list for how many photos there are, where they are and which ones look alike.
+The designer chose the sizes, the positions and the empty space on purpose, and code already checked
+them. So judge the photos and how they work together, not the empty space. A page must never look
+crowded.
 
 Give 0, 1 or 2 points for each question. 2 is excellent, 1 is acceptable, 0 is weak. Be strict.
 - strong_main_photo: is the big photo sharp, emotional and worth its size?
-- no_similar_photos: are all photos on the page clearly different from each other?
-- balance_and_space: are sizes and white space balanced, with no tiny or lost photo?
+- balance_and_space: do the sizes fit together, with no photo that is too tiny to enjoy?
 - matching_light: do the photos match in light and colour?
 - people_visible: are the important people clearly visible? If the list names people, they are
   the important ones.
 
-Then choose the one fix that would help most, using only the photo numbers in the list:
+Then choose the one fix that would help most, using only the photo numbers in the list. If photos
+look alike, remove or swap the weaker one. You cannot see the photos that are not used yet.
 {"action": "remove_photo", "page": 1, "photo_id": 3}
 {"action": "swap_photo", "page": 1, "photo_id": 3, "new_photo_id": 9}
 {"action": "set_hero", "page": 1, "photo_id": 3}
@@ -194,8 +213,10 @@ Then choose the one fix that would help most, using only the photo numbers in th
 {"action": "no_action", "reason": "why no fix is needed"}
 
 Answer only with JSON in this shape:
-{"strong_main_photo": 1, "no_similar_photos": 2, "balance_and_space": 1, "matching_light": 2,
-"people_visible": 2, "reason": "one or two short sentences", "fix": {...}}"""
+{"strong_main_photo": 1, "balance_and_space": 1, "matching_light": 2, "people_visible": 2,
+"reason": "one or two short sentences", "fix": {...}}
+The reason is shown to the couple. Say kindly and clearly what works and what the fix improves, and
+call photos by what they show. Never mention empty or white space, and never mention code."""
 
 # Typed changes
 # With this wording, "sacred fire" finds the fire photos. Without it, it did not.
@@ -207,6 +228,10 @@ CHAT_PROMPT = """You turn a message about a wedding album into exactly one actio
 The message can be in any language, often English, Hindi or Marathi, or a mix.
 If no page is named, use the page the user is looking at.
 Write "search" in English, as a short description of what the photo should show.
+Leave "search" empty if the message does not say what the photo should show. Never fill it with
+general words such as "new photo", or with only a person or a ceremony.
+If the user describes a photo in words, put the words in "search". Code finds the photo, so never
+ask the user for its number.
 Ceremonies: haldi, mehndi, shaadi, reception, bidaai, other. Set "ceremony" only if it is named.
 
 Allowed actions:

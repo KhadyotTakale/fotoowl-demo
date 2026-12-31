@@ -74,6 +74,17 @@ def find_problems(plan: StoryPlan, photos: list[Photo]) -> list[str]:
     return problems
 
 
+def without_guesses(plan: StoryPlan) -> StoryPlan:
+    """Drop titles that describe a photo, because the LLM never saw one. The page itself stays."""
+    pages = [
+        page.model_copy(update={"title": ""})
+        if any(word in page.title.lower() for word in config.TITLE_WORDS_REFUSED)
+        else page
+        for page in plan.pages
+    ]
+    return StoryPlan(pages=pages)
+
+
 def simple_plan(photos: list[Photo]) -> StoryPlan:
     """No AI: photos in time order, spread over the pages. The big photo is the sharpest."""
     kept = in_story_order([photo for photo in photos if not photo.is_spare])
@@ -110,7 +121,7 @@ def plan_story(
         except AiUnavailable:
             break
         if not problems:
-            return plan, True
+            return without_guesses(plan), True
         log.warning("The story plan was refused: %s", " ".join(problems))
         again = config.STORY_AGAIN.format(problems="\n".join(f"- {item}" for item in problems))
         asked = f"{question}\n\n{again}"

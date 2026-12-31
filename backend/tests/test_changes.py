@@ -154,7 +154,6 @@ def test_a_search_with_no_match_changes_nothing(
 GOOD = dict.fromkeys(
     (
         "strong_main_photo",
-        "no_similar_photos",
         "balance_and_space",
         "matching_light",
         "people_visible",
@@ -178,7 +177,7 @@ def test_the_art_director_improves_the_album(client: TestClient, ai: Ai, album_i
     assert pages(client, album_id) == [[1], [5]]
     looks = client.get(f"/albums/{album_id}/reviews").json()
     assert [(look["page"], look["score"], look["kept"]) for look in looks] == [
-        (1, 5, False),
+        (1, 4, False),  # 4 points from the AI and 0 from code: the two photos look alike
         (1, 10, True),
         (2, 10, True),
     ]

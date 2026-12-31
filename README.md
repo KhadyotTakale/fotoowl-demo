@@ -4,7 +4,7 @@ A couple gets hundreds of wedding photos and never makes the album. This app tak
 
 **The main rule: AI understands and suggests. Code decides and changes.** An LLM never writes layout or coordinates. It picks from a short list of actions, and code checks every answer before the album changes.
 
-**Status:** the app works from upload to print files. The online AI parts (story plan, art director, typed changes) are tested with prepared answers, and are not yet measured with the real models. See [the phases](docs/PHASES.md).
+**Status:** the app works from upload to print files. The story plan, the art director and typed changes run with the real models. Their quality is not measured with people yet. See [the phases](docs/PHASES.md).
 
 ## How it works
 

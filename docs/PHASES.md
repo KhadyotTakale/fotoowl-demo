@@ -38,7 +38,7 @@ Each phase solves one part of the problem and ends with something that works. Do
 - [x] 0.2 Start FastAPI and Next.js. *Check: the web page shows "Backend connected".*
 - [x] 0.3 Create the config file for models, prompts and thresholds, and the storage module. *Check: a test saves a small image and reads it back.*
 - [x] 0.4 Download the YuNet and SFace files with a script. *Check: a test photo gives at least one face.*
-- [ ] 0.5 Write the AI check script. *Check: it passes for OpenCLIP, YuNet, SFace, GPT-OSS and Qwen, and prints the current free limits if they can be read.*
+- [x] 0.5 Write the AI check script. *Check: it passes for OpenCLIP, YuNet, SFace, GPT-OSS and Qwen, and prints the current free limits if they can be read.* (Gemini's bigger model was overloaded, so the backup is now 3.5 Flash-Lite.)
 - [x] 0.6 Write the script that puts times into the demo photos from `docs/demo_photos.csv`. *Check: a photo shows the right time, and a blank time stays blank.*
 - [x] 0.7 Fill in the commands section of `CLAUDE.md`. *Check: following it from the start works.*
 
@@ -84,7 +84,7 @@ Each phase solves one part of the problem and ends with something that works. Do
 
 **Tasks**
 - [x] 2.1 AI client with retry, Gemini backup and answer cache. *Check: the same question twice makes one online request.*
-- [ ] 2.2 Story planner. *Check: the demo photos give a plan that starts with haldi and ends with shaadi.*
+- [x] 2.2 Story planner. *Check: the demo photos give a plan that starts with haldi and ends with shaadi.*
 - [x] 2.3 Plan checks and fallback. *Check: a made-up plan with photo 99 is rejected, and two bad plans lead to the simple plan.*
 - [x] 2.4 Find faces with YuNet and save their positions. *Check: boxes drawn on 5 photos are on the faces.*
 - [ ] 2.5 Design 2 Editorial templates first and show them to me. *Check: I approve the look before the other 4 are made.*
@@ -135,7 +135,7 @@ Each phase solves one part of the problem and ends with something that works. Do
 - [x] 4.2 Page picture. *Check: the picture matches the screen.*
 - [ ] 4.3 Qwen scores one page. *Check: a page made badly on purpose scores lower than a good one.*
 - [x] 4.4 LangGraph loop with the stop rules. *Check: it always stops within 3 looks, also when Qwen gives a bad answer.*
-- [ ] 4.5 Run it on all pages and save the page reviews. *Check: every look has a score, a reason and a picture.*
+- [x] 4.5 Run it on all pages and save the page reviews. *Check: every look has a score, a reason and a picture.* (8 pages: 14 looks in 338 seconds. Most of that is waiting for the free token limit.)
 - [ ] 4.6 Before and after view. *Check: at least one page is clearly better to my eye.*
 
 **Tests:** worse page is thrown away, repeated fix is refused, Qwen fails and the original page stays.
@@ -156,7 +156,7 @@ Each phase solves one part of the problem and ends with something that works. Do
 
 **Tasks**
 - [x] 5.1 Search by meaning. *Check: "sacred fire" returns photo 33 or 34 near the top.*
-- [ ] 5.2 Message to action. *Check: 10 sample messages give the right action, including one in Marathi. Run `scripts/check_messages.py`.*
+- [x] 5.2 Message to action. *Check: 10 sample messages give the right action, including one in Marathi. Run `scripts/check_messages.py`.* (20 of 20 were right. We improved the wording while testing on these same messages, so this is a check and not an accuracy number.)
 - [ ] 5.3 Chat box that updates only the changed page. *Check: "Add a photo of the sacred fire" works.*
 - [x] 5.4 Request IDs, versions and undo. *Check: the same request sent twice makes one change, and undo brings the old page back.*
 

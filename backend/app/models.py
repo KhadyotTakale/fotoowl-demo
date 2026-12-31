@@ -190,10 +190,12 @@ Points = Annotated[int, Field(ge=0, le=2)]
 
 
 class Review(BaseModel):
-    """What the art director is allowed to answer about one page."""
+    """What the art director is allowed to answer about one page.
+
+    A fifth question, whether photos look alike, is answered by code.
+    """
 
     strong_main_photo: Points
-    no_similar_photos: Points
     balance_and_space: Points
     matching_light: Points
     people_visible: Points
@@ -201,10 +203,9 @@ class Review(BaseModel):
     fix: Action
 
     @property
-    def score(self) -> int:
+    def points(self) -> int:
         return (
             self.strong_main_photo
-            + self.no_similar_photos
             + self.balance_and_space
             + self.matching_light
             + self.people_visible

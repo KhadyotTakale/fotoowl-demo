@@ -153,8 +153,13 @@ class Runner:
     def _improve(self, album: Album) -> tuple[Album, list[Look]]:
         album_id = album.album_id
         all_looks: list[Look] = []
-        photos = self.database.photos(album_id)
+        photos, vectors = self._photos_and_vectors(album_id)
+        place = {photo.id: number for number, photo in enumerate(photos)}
         names = names_in_photos(self.database.people(album_id))
+
+        def likeness(first: int, second: int) -> float:
+            return float(vectors[place[first]] @ vectors[place[second]])
+
         with self.open_camera(album_id, False) as photograph:
             for page in album.pages:
                 self._show_page(album, page.page)
@@ -166,7 +171,7 @@ class Runner:
                     return name
 
                 album, looks = improve_page(
-                    album, page.page, photos, self.ai, photograph, save, names
+                    album, page.page, photos, self.ai, photograph, save, names, likeness
                 )
                 all_looks += looks
         return album, all_looks

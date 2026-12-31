@@ -45,7 +45,7 @@ def ask_groq(model: str, system: str, question: str, image: bytes | None) -> str
         model=model,
         messages=[{"role": "system", "content": system}, {"role": "user", "content": content}],
         response_format={"type": "json_object"},
-        max_completion_tokens=config.AI_MAX_TOKENS,
+        max_completion_tokens=config.AI_MAX_TOKENS[model],
         temperature=0.3,
     )
     return answer.choices[0].message.content or ""

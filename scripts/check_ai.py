@@ -96,7 +96,8 @@ def check_backup(photo: np.ndarray) -> str:
     key = config.settings.gemini_api_key.get_secret_value()
     if not key:
         raise Skipped("GEMINI_API_KEY is not set in .env")
-    answer = genai.Client(api_key=key).models.generate_content(
+    client = genai.Client(api_key=key)
+    answer = client.models.generate_content(
         model=config.BACKUP_MODEL, contents="Reply with the word ready."
     )
     if not answer.text:

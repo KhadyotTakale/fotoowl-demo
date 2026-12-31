@@ -66,7 +66,10 @@ How each part works, why it was built this way and where it fails.
 - **Why this:** a page can follow every rule and still look weak. Only something that sees the page can notice.
 - **How:** LangGraph runs a loop of two steps, look and fix. It stops at 8 points, after 3 looks, when a fix does not raise the score, or when a fix is refused. The best version is kept, which may be the original. The fix goes through the same code as a typed change, so the AI cannot break the layout.
 - **Why it is an agent:** it acts, sees the result of its action and decides what to do next.
+- **Who answers what:** Qwen answers four questions, about what only eyes can judge. Code answers the fifth, whether photos look alike, because it can compare their embeddings.
+- **Where it failed, and the fix:** in the first real run, Qwen said a page had "three close-up photos" when it had two. Its server cuts a picture into pieces and also shows it whole, so photos were counted twice. It also removed an almost identical photo and then gave both versions 6 points, so the worse one stayed. Now code states the facts and scores the likeness.
 - **Where it fails:** the score is the AI's own opinion. It is not proof that a page is better.
+- **Free limits:** Groq allows 100 requests a day for each model and 8,000 tokens a minute. One review of an album needs 8 to 24 requests and takes several minutes.
 
 ## Phase 5: Change by typing
 

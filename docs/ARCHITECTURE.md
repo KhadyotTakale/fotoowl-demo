@@ -90,7 +90,7 @@ docs/
 | GPT-OSS 120B on Groq (`openai/gpt-oss-120b`) | Story plan and typed changes | Free plan, follows instructions well |
 | Qwen 3.8 27B on Groq (`qwen/qwen3.8-27b`) | Looks at pages and scores them | Accepts images, free plan |
 | LangGraph | Runs the art director loop | The loop has state, a branch and a stop rule |
-| Gemini 3.8 Flash | Backup if Groq fails | Free plan |
+| Gemini 3.5 Flash-Lite | Backup if Groq fails. The bigger 3.8 Flash was overloaded in all our tests | Free plan |
 | Next.js + Tailwind CSS | Upload, album, chat, page templates | Reusable page designs |
 | Playwright | Saves a page as an image | Print matches the screen |
 
@@ -166,7 +166,9 @@ render page -> Qwen looks and scores -> good enough? -- yes --> keep best versio
 ```
 
 - Qwen sees one rendered page plus a short text list of the photos on it.
-- It gives 0 to 2 points for each: strong main photo, no similar photos together, balance and space, matching light and colour, important people clearly visible. The total is out of 10.
+- It gives 0 to 2 points for each: strong main photo, balance and space, matching light and colour, important people clearly visible.
+- Code gives the last 0 to 2 points, for photos that do not look alike, by comparing their embeddings. The total is out of 10.
+- Code also tells Qwen how many photos are on the page, where they are and which ones look alike. In our first real run, Qwen counted 4 photos on a page with 2, because its server cuts a picture into pieces.
 - It also picks **one** fix from the allowed actions and says why.
 - Stop when the score is 8 or more, after 3 looks at the same page, or when a fix does not raise the score. For 8 pages, that is at most 24 requests.
 - Always keep the best version, which may be the original.

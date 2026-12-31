@@ -8,7 +8,7 @@ from app import config
 from app.ai_client import AiClient
 from app.database import Database
 from app.models import Album, AlbumPage, Ceremony, Look, Photo
-from app.steps.art_director import improve_page
+from app.steps.art_director import Likeness, improve_page
 from app.steps.layout import make_page
 
 PHOTOS: list[Photo] = [
@@ -22,12 +22,12 @@ REMOVE_2 = {"action": "remove_photo", "page": 1, "photo_id": 2}
 def review(score: int, fix: dict) -> str:
     names = [
         "strong_main_photo",
-        "no_similar_photos",
         "balance_and_space",
         "matching_light",
         "people_visible",
     ]
-    points = {name: min(2, max(0, score - 2 * place)) for place, name in enumerate(names)}
+    left = score - 2  # code gives 2 points, because no photos look alike in these tests
+    points = {name: min(2, max(0, left - 2 * place)) for place, name in enumerate(names)}
     return json.dumps({**points, "reason": "Because.", "fix": fix})
 
 
@@ -44,7 +44,13 @@ class Qwen:
         return self.answers.pop(0)
 
 
-def improve(folder: Path, asker: object) -> tuple[Album, Album, list[Look]]:
+def different(first: int, second: int) -> float:
+    return 0.5
+
+
+def improve(
+    folder: Path, asker: object, likeness: Likeness = different
+) -> tuple[Album, Album, list[Look]]:
     album = Album(
         album_id="a1",
         planned_by="rules",
@@ -63,6 +69,7 @@ def improve(folder: Path, asker: object) -> tuple[Album, Album, list[Look]]:
         photograph,
         lambda page, look, data: f"{page}-{look}.jpg",
         {2: ["Bride"]},
+        likeness,
     )
     return album, best, looks
 
@@ -76,6 +83,8 @@ def test_a_good_page_is_left_alone(tmp_path: Path) -> None:
     before, best, looks = improve(tmp_path, qwen)
     assert best == before
     assert "photo 2: wide, 0 faces, with Bride" in qwen.questions[0]
+    assert "exactly 4 photo(s)" in qwen.questions[0]
+    assert "look alike" not in qwen.questions[0]
     assert scores(looks) == [(8, True)]
 
 
@@ -125,3 +134,17 @@ def test_a_bad_answer_later_keeps_the_best_so_far(tmp_path: Path) -> None:
     before, best, looks = improve(tmp_path, Qwen(review(4, REMOVE_4), "not json"))
     assert best == before
     assert scores(looks) == [(4, True)]
+
+
+def test_code_decides_that_photos_look_alike(tmp_path: Path) -> None:
+    def likeness(first: int, second: int) -> float:
+        return 0.95 if {first, second} in ({3, 4}, {4, 6}) else 0.5
+
+    # The AI gives both versions the same points, but code sees that the repeat is gone.
+    qwen = Qwen(review(6, REMOVE_4), review(6, {"action": "no_action", "reason": "Good."}))
+    _, best, looks = improve(tmp_path, qwen, likeness)
+    assert "Photos 3 and 4 look almost the same." in qwen.questions[0]
+    assert "Not used yet: photo 6" not in qwen.questions[0]
+    assert best.pages[0].photos == [1, 2, 3]
+    assert scores(looks)[0] == (4, False)
+    assert looks[1].score == 6 and best.pages[0].photos == [1, 2, 3]

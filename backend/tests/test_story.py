@@ -6,7 +6,7 @@ from helpers import photo
 from app.ai_client import AiClient
 from app.database import Database
 from app.models import Ceremony, Photo, StoryPlan
-from app.steps.story import find_problems, plan_story, simple_plan
+from app.steps.story import find_problems, plan_story, simple_plan, without_guesses
 
 
 def sample() -> list[Photo]:
@@ -95,3 +95,17 @@ def test_the_llm_sees_the_names_the_user_gave(tmp_path: Path) -> None:
     asker.__name__ = "asker"
     plan_story(sample(), AiClient(Database(tmp_path / "a.db"), asker, asker), {1: ["Bride"]})
     assert "photo 1: haldi, 10:00, 0 faces, with Bride, wide, sharp" in asker.call_args.args[2]
+
+
+def test_a_title_that_guesses_what_a_photo_shows_is_dropped() -> None:
+    plan = StoryPlan.model_validate(
+        {
+            "pages": [
+                {"ceremony": "haldi", "title": "Quiet Bride Smile", "photos": [1]},
+                {"ceremony": "haldi", "title": "Golden morning", "photos": [2]},
+            ]
+        }
+    )
+    cleaned = without_guesses(plan)
+    assert [page.title for page in cleaned.pages] == ["", "Golden morning"]
+    assert [page.photos for page in cleaned.pages] == [[1], [2]]
