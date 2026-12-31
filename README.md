@@ -1,19 +1,55 @@
 # AI Wedding Album Maker
 
-Turns a couple's chosen wedding photos into an album arranged by ceremony. An AI art director reviews the pages, and the album can be changed by typing.
+A couple gets hundreds of wedding photos and never makes the album. This app takes the photos they chose and turns them into a printable album, arranged by ceremony. An AI art director reviews each page, and the album can be changed by typing in any language.
 
-**Status:** in development. See [the phases](docs/PHASES.md) for what is done, and [the architecture](docs/ARCHITECTURE.md) for how it is designed.
+**The main rule: AI understands and suggests. Code decides and changes.** An LLM never writes layout or coordinates. It picks from a short list of actions, and code checks every answer before the album changes.
+
+**Status:** the app works from upload to print files. The online AI parts (story plan, art director, typed changes) are tested with prepared answers, and are not yet measured with the real models. See [the phases](docs/PHASES.md).
+
+## How it works
+
+```mermaid
+flowchart TD
+    A[ZIP of chosen photos] --> B[Clean copies and photo times]
+    B --> C[OpenCLIP: ceremony and repeats]
+    C --> D[YuNet: faces]
+    D --> E[LLM plans the story, from text only]
+    E --> F{Code checks the plan}
+    F --> G[Layout engine: no face is cut or on the fold]
+    G --> H[Album]
+    H --> I[Art director looks at a page and picks one fix]
+    H --> J[A typed message becomes one action]
+    I --> K{Code checks and applies it}
+    J --> K
+    K --> H
+    H --> L[Print JPGs, 36 x 12 inches at 300 dpi]
+```
+
+| Part | Built with |
+|---|---|
+| Screens | Next.js, TypeScript, Tailwind CSS |
+| Backend | FastAPI, Pydantic, SQLite |
+| On the laptop | OpenCLIP, YuNet, OpenCV |
+| Online, free plans | GPT-OSS 120B and Qwen on Groq, Gemini as backup |
+| Art director loop | LangGraph |
+
+Original photos never leave the laptop. Only text details and pictures of finished pages go to an online AI. More in [the architecture](docs/ARCHITECTURE.md).
 
 ## Run it
 
-You need [uv](https://docs.astral.sh/uv/) and Node.js 24.
+You need [uv](https://docs.astral.sh/uv/) and Node.js 24. API keys are optional: without them, the album uses a simple plan, and the art director and typed changes do not work.
+
+```bash
+cp .env.example .env  # then add free Groq and Gemini keys
+```
 
 Backend, in one terminal:
 
 ```bash
 cd backend
 uv sync
-uv run python ../scripts/download_models.py  # once, about 650 MB
+uv run playwright install --only-shell chromium  # once, takes pictures of the pages
+uv run python ../scripts/download_models.py      # once, about 650 MB
 uv run uvicorn app.main:app --reload
 ```
 
@@ -25,7 +61,26 @@ npm ci
 npm run dev
 ```
 
-Open http://localhost:3000. The page should say "Backend connected".
+Open http://localhost:3000 and upload a ZIP of photos. The art director and the print files need the frontend on port 3000.
+
+## What we measured
+
+On the 41 demo photos. **These photos were also used to choose the settings, so this is not the accuracy of the app.**
+
+| What | Result |
+|---|---|
+| Correct ceremony, with the time rule | 40 of 41 |
+| Repeat pairs found | 12 of 15, with no wrong pairs |
+
+`scripts/compare_demo.py` prints these numbers.
+
+## Known weaknesses
+
+- Only one wedding has been tried, with two ceremonies: haldi and shaadi.
+- Very similar photos are missed when they fall just under the limit, so two can land on one page.
+- Only faces that YuNet finds are protected from being cut.
+- The art director's score is an AI's opinion, not proof that a page is better.
+- The app does not know who is who, so "add a photo of her brother" is refused.
 
 ## Check the code
 
@@ -43,4 +98,7 @@ The demo uses 41 photos of one real wedding by [Goutam1962](https://commons.wiki
 ```bash
 uv run --project backend python scripts/download_demo_photos.py
 uv run --project backend python scripts/write_photo_times.py
+(cd data/demo_timed && zip -q ../demo.zip *.jpg)  # upload this ZIP
 ```
+
+All 41 are large enough for print: no photo in the demo album falls below 150 dots an inch.

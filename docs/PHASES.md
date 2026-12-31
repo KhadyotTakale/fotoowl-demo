@@ -191,9 +191,9 @@ Each phase solves one part of the problem and ends with something that works. Do
 **Big problem:** a viewer must understand the project in 2 minutes.
 
 **Tasks**
-- [ ] 7.1 Print JPGs at 10,800 x 3,600 px. *Check: they match the screen. Note in the README if any demo photo is too small to be sharp at full print size.*
+- [x] 7.1 Print JPGs at 10,800 x 3,600 px. *Check: they match the screen. Note in the README if any demo photo is too small to be sharp at full print size.*
 - [ ] 7.2 README: problem, diagram, how to run, results, weaknesses. *Check: someone else can follow it.*
-- [ ] 7.3 Check the repository and its history for photos and keys. *Check: none are found.*
+- [x] 7.3 Check the repository and its history for photos and keys. *Check: none are found.*
 - [ ] 7.4 Record the video using the video plan. *Check: it says the demo photos are open-licence photos of one real wedding, and credits them.*
 
 ---

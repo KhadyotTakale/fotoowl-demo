@@ -3,6 +3,8 @@
 import os
 import re
 import shutil
+import zipfile
+from collections.abc import Iterable
 from io import BytesIO
 from pathlib import Path
 from typing import BinaryIO
@@ -79,6 +81,18 @@ class Storage:
         if not SAFE_PICTURE.fullmatch(name):
             raise ValueError("Bad picture name")
         return self._path(album_id, "reviews", name)
+
+    def save_print(self, album_id: str, name: str, pages: Iterable[tuple[str, bytes]]) -> None:
+        """Save the print pages as one ZIP. JPGs are already small, so they are only stored."""
+        path = self.print_path(album_id, name)
+        temporary = path.with_name(path.name + ".tmp")
+        with zipfile.ZipFile(temporary, "w", zipfile.ZIP_STORED) as archive:
+            for file_name, data in pages:
+                archive.writestr(file_name, data)
+        temporary.replace(path)
+
+    def print_path(self, album_id: str, name: str) -> Path:
+        return self._path(album_id, "prints", f"{name}.zip")
 
     def save_embeddings(self, album_id: str, ids: list[int], vectors: np.ndarray) -> None:
         buffer = BytesIO()

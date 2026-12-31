@@ -9,7 +9,7 @@ from app import config
 from app.models import Album, AlbumPage
 
 TakePicture = Callable[[AlbumPage], bytes]
-OpenCamera = Callable[[str], AbstractContextManager[TakePicture]]
+OpenCamera = Callable[[str, bool], AbstractContextManager[TakePicture]]
 
 # The page is ready when every photo and the fonts are loaded.
 READY = """() => {
@@ -20,14 +20,23 @@ READY = """() => {
 
 
 @contextmanager
-def open_camera(album_id: str) -> Iterator[TakePicture]:
-    """Opens one hidden browser and takes as many page pictures as needed."""
-    size = {"width": config.PICTURE_WIDTH, "height": config.PICTURE_WIDTH // 3}
+def open_camera(album_id: str, for_print: bool = False) -> Iterator[TakePicture]:
+    """Opens one hidden browser and takes as many page pictures as needed.
+
+    For print, the page uses the original photos and has three times the dots.
+    """
+    width = config.PRINT_WIDTH if for_print else config.PICTURE_WIDTH
+    scale = config.PRINT_SCALE if for_print else 1
+    quality = 100 if for_print else config.PICTURE_QUALITY
+    timeout = config.PRINT_TIMEOUT_MS if for_print else config.PICTURE_TIMEOUT_MS
+    photos = "?photos=original" if for_print else ""
     with sync_playwright() as playwright:
         browser = playwright.chromium.launch()
         try:
-            tab = browser.new_page(viewport=size)
-            tab.set_default_timeout(config.PICTURE_TIMEOUT_MS)
+            tab = browser.new_page(
+                viewport={"width": width, "height": width // 3}, device_scale_factor=scale
+            )
+            tab.set_default_timeout(timeout)
 
             def take(page: AlbumPage) -> bytes:
                 # Give the screen this version of the page, which may not be saved yet.
@@ -39,11 +48,9 @@ def open_camera(album_id: str) -> Iterator[TakePicture]:
                 address = f"**/api/albums/{album_id}"
                 tab.unroute(address)
                 tab.route(address, answer)
-                tab.goto(f"{config.SCREEN_URL}/print/{album_id}/{page.page}")
+                tab.goto(f"{config.SCREEN_URL}/print/{album_id}/{page.page}{photos}")
                 tab.wait_for_function(READY)
-                return tab.locator("[data-page]").screenshot(
-                    type="jpeg", quality=config.PICTURE_QUALITY
-                )
+                return tab.locator("[data-page]").screenshot(type="jpeg", quality=quality)
 
             yield take
         finally:

@@ -60,8 +60,27 @@ export function sendJson(method: string, body: unknown): RequestInit {
   };
 }
 
-export function photoUrl(albumId: string, photoId: number): string {
-  return `/api/albums/${albumId}/photos/${photoId}/image`;
+export function photoUrl(
+  albumId: string,
+  photoId: number,
+  size: "image" | "original" = "image",
+): string {
+  return `/api/albums/${albumId}/photos/${photoId}/${size}`;
+}
+
+/** Start work on a finished album and wait until it is done. */
+export async function runJob(
+  albumId: string,
+  job: "review" | "print",
+): Promise<void> {
+  let status = await api<AlbumStatus>(`/albums/${albumId}/${job}`, {
+    method: "POST",
+  });
+  while (status.state === "running") {
+    await new Promise((done) => setTimeout(done, 1500));
+    status = await api<AlbumStatus>(`/albums/${albumId}/status`);
+  }
+  if (status.error) throw new Error(status.error);
 }
 
 export function messageOf(error: unknown): string {

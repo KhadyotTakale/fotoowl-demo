@@ -16,10 +16,12 @@ export function Spread({
   albumId,
   page,
   fold = true,
+  size = "image",
 }: {
   albumId: string;
   page: AlbumPage;
   fold?: boolean;
+  size?: "image" | "original";
 }) {
   // Text sizes follow the page width, so the screen and the print look the same.
   const titleSize = page.text.w >= 10 ? 3.4 : page.text.w >= 7 ? 2.5 : 1.9;
@@ -38,7 +40,7 @@ export function Spread({
           <Image
             unoptimized
             loading="eager"
-            src={photoUrl(albumId, photo_id)}
+            src={photoUrl(albumId, photo_id, size)}
             alt={`Photo ${photo_id}`}
             width={1024}
             height={1024}

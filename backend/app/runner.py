@@ -1,5 +1,6 @@
 """Pipeline runner: runs each step in order, saves it, and continues after a restart."""
 
+import hashlib
 import logging
 from collections.abc import Callable
 
@@ -15,6 +16,7 @@ from app.steps.embed import Embedder
 from app.steps.faces import FaceFinder
 from app.steps.layout import make_page
 from app.steps.picture import OpenCamera
+from app.steps.printing import for_print
 from app.steps.repeats import find_repeats
 from app.steps.story import plan_story
 from app.storage import Storage
@@ -31,6 +33,7 @@ CEREMONY_FIELDS = {
 REPEAT_FIELDS = {"repeat_group", "is_spare"}
 BUILD = "build"
 REVIEW = "review"
+PRINT = "print"
 
 
 class Runner:
@@ -56,17 +59,19 @@ class Runner:
             "repeats": self._repeats,
             "faces": self._faces,
         }
+        self.jobs: dict[str, Callable[[str], None]] = {
+            BUILD: self.build,
+            REVIEW: self.review,
+            PRINT: self.print_pages,
+        }
 
     def run(self, album_id: str) -> None:
         """Run the steps that are not done yet."""
         status = self.database.status(album_id)
         if status is None:
             return
-        if status.step == BUILD:  # the app was stopped while building
-            self.build(album_id)
-            return
-        if status.step == REVIEW:
-            self.review(album_id)
+        if status.step in self.jobs:  # the app was stopped during this job
+            self.jobs[status.step](album_id)
             return
         for name, step in self.steps.items():
             if name in status.done_steps:
@@ -95,32 +100,56 @@ class Runner:
         self.database.set_state(album_id, "ready")
 
     def review(self, album_id: str) -> None:
-        """Let the art director improve every page. On failure the last good album stays."""
-        self.database.set_state(album_id, "running", step=REVIEW)
-        try:
-            before = self.database.latest_album(album_id)
-            after, looks = self._improve(before)
+        """Let the art director improve every page."""
+
+        def work(album: Album) -> None:
+            better, looks = self._improve(album)
             if not looks:
                 raise RuntimeError("No page could be reviewed")
             self.database.replace_reviews(album_id, looks)
-            if after != before:
-                self.database.add_version(after)
+            if better != album:
+                self.database.add_version(better)
+
+        failed = "The art director could not be reached. Your album is unchanged."
+        self._work_on_album(album_id, REVIEW, work, failed)
+
+    def print_pages(self, album_id: str) -> None:
+        """Make one JPG for each page, at full print size."""
+
+        def work(album: Album) -> None:
+            with self.open_camera(album_id, True) as photograph:
+                pages = (
+                    (f"page-{page.page:02}.jpg", for_print(photograph(page)))
+                    for page in album.pages
+                )
+                self.storage.save_print(album_id, album.fingerprint(), pages)
+
+        failed = "The print files could not be made. Please try again."
+        self._work_on_album(album_id, PRINT, work, failed)
+
+    def _work_on_album(
+        self, album_id: str, step: str, work: Callable[[Album], None], failed: str
+    ) -> None:
+        """Do extra work on a finished album. On failure the album stays ready, with a message."""
+        self.database.set_state(album_id, "running", step=step)
+        try:
+            work(self.database.latest_album(album_id))
         except Exception:
-            log.exception("Album %s could not be reviewed", album_id)
-            message = "The art director could not be reached. Your album is unchanged."
-            self.database.set_state(album_id, "failed", step=REVIEW, error=message)
+            log.exception("Album %s: %s failed", album_id, step)
+            self.database.set_state(album_id, "ready", error=failed)
             return
         self.database.set_state(album_id, "ready")
 
     def _improve(self, album: Album) -> tuple[Album, list[Look]]:
-        album_id, version = album.album_id, album.version
+        album_id = album.album_id
         all_looks: list[Look] = []
         photos = self.database.photos(album_id)
-        with self.open_camera(album_id) as photograph:
+        with self.open_camera(album_id, False) as photograph:
             for page in album.pages:
 
                 def save(number: int, look: int, picture: bytes) -> str:
-                    name = f"page-{number}-look-{look}-version-{version}.jpg"
+                    mark = hashlib.sha256(picture).hexdigest()[:12]
+                    name = f"page-{number}-look-{look}-{mark}.jpg"
                     self.storage.save_picture(album_id, name, picture)
                     return name
 

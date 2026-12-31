@@ -88,3 +88,11 @@ Measured with `scripts/compare_demo.py` on the 41 demo photos. These photos were
 | Repeat pairs found | 5 of 15 | 12 of 15 | Similarity from 0.95 to 0.89. A tall and a wide shot no longer count as repeats |
 
 The one wrong photo is number 5, a haldi portrait from the side. The app is confident that it is shaadi, so the time rule does not step in.
+
+## Phase 7: Print files
+
+- **What:** one JPG for each page, 10,800 x 3,600 dots, which is 36 x 12 inches at 300 dots an inch.
+- **Why this:** a hidden browser opens the same page the user sees and saves a picture of it. A second drawing program could look different from the screen.
+- **How:** the page is 3,600 wide with 3 real dots for every screen dot, and it loads the original photos instead of the small copies. The ZIP is named after the content of the pages, so an old print is never given out after a change.
+- **What we saw:** 9 pages took 9 seconds on the MacBook Air. Shrunk to screen size, they differ from the screen by 1.5 to 3.1 out of 255, because the originals are sharper than the small copies.
+- **Where it fails:** the colours are for screens (RGB). A print shop may need CMYK and extra space at the edges for cutting, which we do not add.

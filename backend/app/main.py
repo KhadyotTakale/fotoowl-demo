@@ -26,11 +26,13 @@ from app.models import (
     ChatMessage,
     Look,
     Photo,
+    SoftPhoto,
 )
-from app.runner import BUILD, REVIEW, Runner
+from app.runner import BUILD, PRINT, REVIEW, Runner
 from app.steps.embed import Embedder, load_clip
 from app.steps.faces import FaceFinder, find_faces
 from app.steps.picture import OpenCamera, open_camera
+from app.steps.printing import find_soft_photos
 from app.storage import Storage
 
 
@@ -99,8 +101,6 @@ def create_app(
             raise HTTPException(409, "This album is still being processed")
         if from_step is None and status.step == BUILD:
             return build(album_id)
-        if from_step is None and status.step == REVIEW:
-            return review(album_id)
         step = from_step or status.step or next(reversed(runner.steps))
         if step not in runner.steps:
             raise HTTPException(422, f"Unknown step. Choose from: {', '.join(runner.steps)}")
@@ -120,6 +120,15 @@ def create_app(
         if not path.exists():
             raise HTTPException(404, "Photo not found")
         return FileResponse(path, media_type="image/jpeg")
+
+    @app.get("/albums/{album_id}/photos/{photo_id}/original")
+    def original_photo(album_id: str, photo_id: int) -> FileResponse:
+        """Used only for print."""
+        find_album(album_id)
+        try:
+            return FileResponse(storage.original_path(album_id, photo_id))
+        except FileNotFoundError as error:
+            raise HTTPException(404, "Photo not found") from error
 
     @app.patch("/albums/{album_id}/photos/{photo_id}")
     def correct_ceremony(album_id: str, photo_id: int, change: CeremonyChange) -> Photo:
@@ -152,13 +161,36 @@ def create_app(
             raise HTTPException(409, "This album is still being processed")
         return latest_album(album_id)
 
+    def start_job(album_id: str, step: str) -> AlbumStatus:
+        finished_album(album_id)
+        database.set_state(album_id, "running", step=step)
+        app.state.worker.submit(runner.jobs[step], album_id)
+        return find_album(album_id)
+
     @app.post("/albums/{album_id}/review", status_code=202)
     def review(album_id: str) -> AlbumStatus:
         """Let the art director improve the album."""
-        finished_album(album_id)
-        database.set_state(album_id, "running", step=REVIEW)
-        app.state.worker.submit(runner.review, album_id)
-        return find_album(album_id)
+        return start_job(album_id, REVIEW)
+
+    @app.post("/albums/{album_id}/print", status_code=202)
+    def print_album(album_id: str) -> AlbumStatus:
+        """Make the print JPGs. Pages that were printed before are not made again."""
+        album = finished_album(album_id)
+        if storage.print_path(album_id, album.fingerprint()).exists():
+            return find_album(album_id)
+        return start_job(album_id, PRINT)
+
+    @app.get("/albums/{album_id}/print")
+    def print_files(album_id: str) -> FileResponse:
+        path = storage.print_path(album_id, latest_album(album_id).fingerprint())
+        if not path.exists():
+            raise HTTPException(404, "Make the print files first")
+        return FileResponse(path, media_type="application/zip", filename="album-print.zip")
+
+    @app.get("/albums/{album_id}/print/soft-photos")
+    def soft_photos(album_id: str) -> list[SoftPhoto]:
+        """Photos that may look soft in print, because they are too small for their place."""
+        return find_soft_photos(latest_album(album_id), storage)
 
     @app.get("/albums/{album_id}/reviews")
     def list_reviews(album_id: str) -> list[Look]:

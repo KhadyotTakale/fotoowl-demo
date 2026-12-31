@@ -105,6 +105,14 @@ PICTURE_WIDTH = 1800
 PICTURE_QUALITY = 85
 PICTURE_TIMEOUT_MS = 20_000
 
+# Print: 36 x 12 inches at 300 dots an inch is 10,800 x 3,600
+PRINT_WIDTH = 3600
+PRINT_SCALE = 3
+PRINT_DPI = 300
+PRINT_QUALITY = 95
+PRINT_TIMEOUT_MS = 60_000
+SOFT_BELOW_DPI = 150  # a photo with fewer dots an inch may look soft
+
 # AI client
 AI_TIMEOUT_SECONDS = 60
 AI_RETRIES = 2

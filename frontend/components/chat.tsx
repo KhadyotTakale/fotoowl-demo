@@ -13,11 +13,13 @@ export function Chat({
   albumId,
   page,
   canUndo,
+  locked,
   onChange,
 }: {
   albumId: string;
   page: number;
   canUndo: boolean;
+  locked: boolean;
   onChange: (page: number | null) => Promise<void>;
 }) {
   const [text, setText] = useState("");
@@ -39,7 +41,7 @@ export function Chat({
   function send(event: FormEvent) {
     event.preventDefault();
     const message = text.trim();
-    if (!message || busy) return;
+    if (!message || busy || locked) return;
     run(async () => {
       const answer = await api<ChatAnswer>(
         `/albums/${albumId}/chat`,
@@ -74,7 +76,7 @@ export function Chat({
         />
         <button
           type="submit"
-          disabled={busy || !text.trim()}
+          disabled={busy || locked || !text.trim()}
           className="cursor-pointer bg-ink px-6 py-3 text-paper disabled:cursor-default disabled:opacity-40"
         >
           {busy ? "Working…" : "Change"}
@@ -82,7 +84,7 @@ export function Chat({
         <button
           type="button"
           onClick={undo}
-          disabled={busy || !canUndo}
+          disabled={busy || locked || !canUndo}
           className="cursor-pointer border border-line px-5 py-3 disabled:cursor-default disabled:opacity-40"
         >
           Undo

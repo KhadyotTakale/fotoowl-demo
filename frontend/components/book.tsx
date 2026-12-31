@@ -7,19 +7,24 @@ import { Chat } from "@/components/chat";
 import { Spread } from "@/components/spread";
 import {
   type Album,
-  type AlbumStatus,
   type Look,
   api,
   messageOf,
+  runJob,
 } from "@/lib/api";
 
-const wait = (time: number) => new Promise((done) => setTimeout(done, time));
+function download(address: string) {
+  const link = document.createElement("a");
+  link.href = address;
+  link.download = "album-print.zip";
+  link.click();
+}
 
 export function Book({ albumId }: { albumId: string }) {
   const [album, setAlbum] = useState<Album | null>(null);
   const [looks, setLooks] = useState<Look[]>([]);
   const [problem, setProblem] = useState<string | null>(null);
-  const [reviewing, setReviewing] = useState(false);
+  const [working, setWorking] = useState<"review" | "print" | null>(null);
   const [current, setCurrent] = useState(0);
 
   const load = useCallback(async () => {
@@ -49,23 +54,17 @@ export function Book({ albumId }: { albumId: string }) {
     return () => window.removeEventListener("keydown", turn);
   }, [last]);
 
-  async function review() {
-    setReviewing(true);
+  async function start(job: "review" | "print") {
+    setWorking(job);
     setProblem(null);
     try {
-      let status = await api<AlbumStatus>(`/albums/${albumId}/review`, {
-        method: "POST",
-      });
-      while (status.state === "running") {
-        await wait(1500);
-        status = await api<AlbumStatus>(`/albums/${albumId}/status`);
-      }
-      if (status.state === "failed") setProblem(status.error);
-      await load();
+      await runJob(albumId, job);
+      if (job === "review") await load();
+      else download(`/api/albums/${albumId}/print`);
     } catch (error) {
       setProblem(messageOf(error));
     } finally {
-      setReviewing(false);
+      setWorking(null);
     }
   }
 
@@ -88,14 +87,16 @@ export function Book({ albumId }: { albumId: string }) {
         <p aria-live="polite" className="tabular-nums">
           Page {current + 1} of {album.pages.length}
         </p>
-        <button
-          type="button"
-          onClick={review}
-          disabled={reviewing}
-          className="cursor-pointer border border-line px-4 py-2 text-ink disabled:cursor-default disabled:opacity-60"
-        >
-          {reviewing ? "The art director is looking…" : "Ask the art director"}
-        </button>
+        <div className="flex gap-3">
+          <JobButton disabled={working !== null} onClick={() => start("review")}>
+            {working === "review"
+              ? "The art director is looking…"
+              : "Ask the art director"}
+          </JobButton>
+          <JobButton disabled={working !== null} onClick={() => start("print")}>
+            {working === "print" ? "Making print files…" : "Print files"}
+          </JobButton>
+        </div>
       </div>
       {problem && (
         <p role="alert" className="text-henna">
@@ -144,7 +145,8 @@ export function Book({ albumId }: { albumId: string }) {
       <Chat
         albumId={albumId}
         page={page.page}
-        canUndo={album.version > 1 && !reviewing}
+        canUndo={album.version > 1}
+        locked={working !== null}
         onChange={async (changed) => {
           await load();
           if (changed) setCurrent(changed - 1);
@@ -155,6 +157,27 @@ export function Book({ albumId }: { albumId: string }) {
         looks={looks.filter((look) => look.page === page.page)}
       />
     </div>
+  );
+}
+
+function JobButton({
+  disabled,
+  onClick,
+  children,
+}: {
+  disabled: boolean;
+  onClick: () => void;
+  children: React.ReactNode;
+}) {
+  return (
+    <button
+      type="button"
+      disabled={disabled}
+      onClick={onClick}
+      className="cursor-pointer border border-line px-4 py-2 text-ink disabled:cursor-default disabled:opacity-60"
+    >
+      {children}
+    </button>
   );
 }
 

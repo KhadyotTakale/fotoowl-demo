@@ -2,13 +2,16 @@
 
 import json
 import time
+import zipfile
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
+from io import BytesIO
 from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
 from helpers import FakeEmbedder, jpg, no_ai, zip_of
+from PIL import Image
 
 from app import config
 from app.main import create_app
@@ -33,8 +36,8 @@ class Ai:
 
 
 @contextmanager
-def fake_camera(album_id: str) -> Iterator[Callable[[AlbumPage], bytes]]:
-    yield lambda page: page.model_dump_json().encode()
+def fake_camera(album_id: str, for_print: bool) -> Iterator[Callable[[AlbumPage], bytes]]:
+    yield lambda page: jpg() if for_print else page.model_dump_json().encode()
 
 
 STORY = {
@@ -189,7 +192,8 @@ def test_the_album_stays_when_the_art_director_fails(
 ) -> None:
     client.post(f"/albums/{album_id}/review")
     status = wait(client, album_id)
-    assert (status["state"], status["step"]) == ("failed", "review")
+    assert status["state"] == "ready"
+    assert "art director could not be reached" in status["error"]
     assert client.get(f"/albums/{album_id}").json()["version"] == 1
 
 
@@ -219,3 +223,28 @@ def test_the_next_best_photo_is_not_passed_off_as_a_match(
     ai.next_answers = [{**ADD, "search": "the sacred fire"}]
     assert say(client, album_id)["reply"] == reply
     assert pages(client, album_id)[0] == expected
+
+
+def test_print_files_belong_to_the_album_as_it_is_now(
+    client: TestClient, ai: Ai, album_id: str
+) -> None:
+    url = f"/albums/{album_id}/print"
+    assert client.get(url).status_code == 404
+    client.post(url)
+    assert wait(client, album_id)["error"] is None
+
+    with zipfile.ZipFile(BytesIO(client.get(url).content)) as archive:
+        assert archive.namelist() == ["page-01.jpg", "page-02.jpg"]
+        page = Image.open(BytesIO(archive.read("page-01.jpg")))
+    assert page.info["dpi"] == (300, 300)
+    assert client.post(url).json()["state"] == "ready"  # nothing to do again
+
+    ai.next_answers = [ADD]
+    say(client, album_id)
+    assert client.get(url).status_code == 404
+
+
+def test_photos_too_small_for_print_are_listed(client: TestClient, album_id: str) -> None:
+    soft = client.get(f"/albums/{album_id}/print/soft-photos").json()
+    assert {item["photo_id"] for item in soft} == {1, 2, 5}  # the test photos are 60 x 40
+    assert all(item["dots_per_inch"] < 150 for item in soft)

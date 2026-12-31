@@ -1,5 +1,6 @@
 """Pydantic models shared by the whole backend."""
 
+import hashlib
 from datetime import datetime
 from enum import StrEnum
 from typing import Annotated, Literal
@@ -105,6 +106,11 @@ class Album(BaseModel):
     planned_by: Literal["ai", "rules"]
     pages: list[AlbumPage]
 
+    def fingerprint(self) -> str:
+        """The same pages always give the same text. Version numbers are used again after undo."""
+        text = "".join(page.model_dump_json() for page in self.pages)
+        return hashlib.sha256(text.encode()).hexdigest()[:16]
+
 
 class AddPhotos(BaseModel):
     action: Literal["add_photos"]
@@ -202,3 +208,11 @@ class ChatAnswer(BaseModel):
     changed: bool
     reply: str
     page: int | None = None
+
+
+class SoftPhoto(BaseModel):
+    """A photo that is too small for its place in print."""
+
+    page: int
+    photo_id: int
+    dots_per_inch: int
