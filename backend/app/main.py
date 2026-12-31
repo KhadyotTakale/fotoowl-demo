@@ -14,12 +14,23 @@ from pydantic import BaseModel
 
 from app import config
 from app.ai_client import AiClient, Asker, ask_gemini, ask_groq
+from app.chat import ChatEditor
 from app.checks import BadZip, check_zip
 from app.database import Database
-from app.models import Album, AlbumCreated, AlbumStatus, CeremonyChange, Photo
-from app.runner import BUILD, Runner
+from app.models import (
+    Album,
+    AlbumCreated,
+    AlbumStatus,
+    CeremonyChange,
+    ChatAnswer,
+    ChatMessage,
+    Look,
+    Photo,
+)
+from app.runner import BUILD, REVIEW, Runner
 from app.steps.embed import Embedder, load_clip
 from app.steps.faces import FaceFinder, find_faces
+from app.steps.picture import OpenCamera, open_camera
 from app.storage import Storage
 
 
@@ -32,12 +43,14 @@ def create_app(
     load_embedder: Callable[[], Embedder] = load_clip,
     face_finder: FaceFinder = find_faces,
     askers: tuple[Asker, Asker] = (ask_groq, ask_gemini),
+    camera: OpenCamera = open_camera,
 ) -> FastAPI:
     data_dir = data_dir or config.settings.data_dir
     database = Database(data_dir / "app.db")
     storage = Storage(data_dir)
     ai = AiClient(database, *askers)
-    runner = Runner(database, storage, load_embedder, face_finder, ai)
+    runner = Runner(database, storage, load_embedder, face_finder, ai, camera)
+    chat = ChatEditor(database, storage, load_embedder, ai)
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
@@ -86,6 +99,8 @@ def create_app(
             raise HTTPException(409, "This album is still being processed")
         if from_step is None and status.step == BUILD:
             return build(album_id)
+        if from_step is None and status.step == REVIEW:
+            return review(album_id)
         step = from_step or status.step or next(reversed(runner.steps))
         if step not in runner.steps:
             raise HTTPException(422, f"Unknown step. Choose from: {', '.join(runner.steps)}")
@@ -130,6 +145,48 @@ def create_app(
         database.set_state(album_id, "running", step=BUILD)
         app.state.worker.submit(runner.build, album_id)
         return find_album(album_id)
+
+    def finished_album(album_id: str) -> Album:
+        """The album, if it is made and nothing is changing it right now."""
+        if find_album(album_id).state == "running":
+            raise HTTPException(409, "This album is still being processed")
+        return latest_album(album_id)
+
+    @app.post("/albums/{album_id}/review", status_code=202)
+    def review(album_id: str) -> AlbumStatus:
+        """Let the art director improve the album."""
+        finished_album(album_id)
+        database.set_state(album_id, "running", step=REVIEW)
+        app.state.worker.submit(runner.review, album_id)
+        return find_album(album_id)
+
+    @app.get("/albums/{album_id}/reviews")
+    def list_reviews(album_id: str) -> list[Look]:
+        find_album(album_id)
+        return database.reviews(album_id)
+
+    @app.get("/albums/{album_id}/reviews/{name}")
+    def review_picture(album_id: str, name: str) -> FileResponse:
+        find_album(album_id)
+        try:
+            path = storage.picture_path(album_id, name)
+        except ValueError as error:
+            raise HTTPException(404, "Picture not found") from error
+        if not path.exists():
+            raise HTTPException(404, "Picture not found")
+        return FileResponse(path, media_type="image/jpeg")
+
+    @app.post("/albums/{album_id}/chat")
+    def change_by_typing(album_id: str, message: ChatMessage) -> ChatAnswer:
+        finished_album(album_id)
+        return chat.answer(album_id, message)
+
+    @app.post("/albums/{album_id}/undo")
+    def undo(album_id: str) -> Album:
+        finished_album(album_id)
+        if not database.undo(album_id):
+            raise HTTPException(409, "There is nothing to undo")
+        return latest_album(album_id)
 
     @app.get("/albums/{album_id}")
     def latest_album(album_id: str) -> Album:

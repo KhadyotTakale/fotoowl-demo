@@ -6,7 +6,7 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
 
-from app.models import Album, AlbumStatus, Photo, SkippedFile
+from app.models import Album, AlbumStatus, ChatAnswer, Look, Photo, SkippedFile
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS albums (
@@ -33,6 +33,19 @@ CREATE TABLE IF NOT EXISTS album_versions (
     version INTEGER NOT NULL,
     album TEXT NOT NULL,
     PRIMARY KEY (album_id, version)
+);
+CREATE TABLE IF NOT EXISTS page_reviews (
+    album_id TEXT NOT NULL REFERENCES albums(id),
+    page INTEGER NOT NULL,
+    look INTEGER NOT NULL,
+    details TEXT NOT NULL,
+    PRIMARY KEY (album_id, page, look)
+);
+CREATE TABLE IF NOT EXISTS chat_requests (
+    album_id TEXT NOT NULL REFERENCES albums(id),
+    request_id TEXT NOT NULL,
+    answer TEXT NOT NULL,
+    PRIMARY KEY (album_id, request_id)
 );
 CREATE TABLE IF NOT EXISTS ai_cache (
     key TEXT PRIMARY KEY,
@@ -153,16 +166,68 @@ class Database:
         """Save the album as its next version."""
         with self._open() as db:
             db.execute("BEGIN IMMEDIATE")
-            last = db.execute(
-                "SELECT MAX(version) AS version FROM album_versions WHERE album_id = ?",
-                (album.album_id,),
-            ).fetchone()["version"]
-            album = album.model_copy(update={"version": (last or 0) + 1})
-            db.execute(
-                "INSERT INTO album_versions VALUES (?, ?, ?)",
-                (album.album_id, album.version, album.model_dump_json()),
+            return self._insert_version(db, album)
+
+    @staticmethod
+    def _insert_version(db: sqlite3.Connection, album: Album) -> Album:
+        last = db.execute(
+            "SELECT MAX(version) AS version FROM album_versions WHERE album_id = ?",
+            (album.album_id,),
+        ).fetchone()["version"]
+        album = album.model_copy(update={"version": (last or 0) + 1})
+        db.execute(
+            "INSERT INTO album_versions VALUES (?, ?, ?)",
+            (album.album_id, album.version, album.model_dump_json()),
+        )
+        return album
+
+    def undo(self, album_id: str) -> bool:
+        """Go back one version. The first version always stays."""
+        with self._open() as db:
+            done = db.execute(
+                """DELETE FROM album_versions WHERE album_id = ? AND version > 1 AND version =
+                (SELECT MAX(version) FROM album_versions WHERE album_id = ?)""",
+                (album_id, album_id),
             )
-            return album
+            return done.rowcount > 0
+
+    def chat_answer(self, album_id: str, request_id: str) -> ChatAnswer | None:
+        with self._open() as db:
+            row = db.execute(
+                "SELECT answer FROM chat_requests WHERE album_id = ? AND request_id = ?",
+                (album_id, request_id),
+            ).fetchone()
+        return ChatAnswer.model_validate_json(row["answer"]) if row else None
+
+    def save_chat(
+        self, album_id: str, request_id: str, answer: ChatAnswer, album: Album | None
+    ) -> ChatAnswer:
+        """Save the answer and the new version together, so one never exists without the other."""
+        with self._open() as db:
+            db.execute("BEGIN IMMEDIATE")
+            if album:
+                self._insert_version(db, album)
+            db.execute(
+                "INSERT INTO chat_requests VALUES (?, ?, ?)",
+                (album_id, request_id, answer.model_dump_json()),
+            )
+        return answer
+
+    def replace_reviews(self, album_id: str, looks: list[Look]) -> None:
+        with self._open() as db:
+            db.execute("DELETE FROM page_reviews WHERE album_id = ?", (album_id,))
+            db.executemany(
+                "INSERT INTO page_reviews VALUES (?, ?, ?, ?)",
+                [(album_id, look.page, look.look, look.model_dump_json()) for look in looks],
+            )
+
+    def reviews(self, album_id: str) -> list[Look]:
+        with self._open() as db:
+            rows = db.execute(
+                "SELECT details FROM page_reviews WHERE album_id = ? ORDER BY page, look",
+                (album_id,),
+            )
+            return [Look.model_validate_json(row["details"]) for row in rows]
 
     def latest_album(self, album_id: str) -> Album | None:
         with self._open() as db:

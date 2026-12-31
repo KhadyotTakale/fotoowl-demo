@@ -171,3 +171,31 @@ Then choose the one fix that would help most, using only the photo numbers in th
 Answer only with JSON in this shape:
 {"strong_main_photo": 1, "no_similar_photos": 2, "balance_and_space": 1, "matching_light": 2,
 "people_visible": 2, "reason": "one or two short sentences", "fix": {...}}"""
+
+# Typed changes
+# With this wording, "sacred fire" finds the fire photos. Without it, it did not.
+SEARCH_WORDING = "a wedding photo of {}"
+SEARCH_WINDOW = 0.012  # how much worse than the best match a photo may be
+MIN_SEARCH_SIMILARITY = 0.22  # on the demo photos, "a dog" and "a car" stay below this
+
+CHAT_PROMPT = """You turn a message about a wedding album into exactly one action.
+The message can be in any language, often English, Hindi or Marathi, or a mix.
+If no page is named, use the page the user is looking at.
+Write "search" in English, as a short description of what the photo should show.
+Ceremonies: haldi, mehndi, shaadi, reception, bidaai, other. Set "ceremony" only if it is named.
+
+Allowed actions:
+{"action": "add_photos", "page": 1, "search": "sacred fire", "ceremony": "shaadi", "count": 1}
+{"action": "remove_photo", "page": 1, "photo_id": 3}
+{"action": "swap_photo", "page": 1, "photo_id": 3, "search": "bride smiling"}
+{"action": "set_hero", "page": 1, "search": "women laughing"}
+{"action": "set_hero", "page": 1, "photo_id": 3}
+{"action": "make_bigger", "page": 1, "photo_id": 3}
+{"action": "simplify_page", "page": 1}
+{"action": "no_action", "reason": "why this is not possible, in one friendly sentence"}
+
+- "Too crowded" or "too many photos" means simplify_page.
+- Use no_action if the message is not about changing the album, or if no action fits.
+- You do not know anyone's name or family relation. If the message needs one, use no_action.
+
+Answer only with the JSON of one action."""

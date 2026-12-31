@@ -87,3 +87,15 @@ export type Album = {
   planned_by: "ai" | "rules";
   pages: AlbumPage[];
 };
+
+export type Look = {
+  page: number;
+  look: number;
+  score: number;
+  reason: string;
+  fix: string;
+  kept: boolean;
+  picture: string;
+};
+
+export type ChatAnswer = { changed: boolean; reply: string; page: number | null };

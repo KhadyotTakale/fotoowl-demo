@@ -7,12 +7,14 @@ import numpy as np
 
 from app.ai_client import AiClient
 from app.database import Database
-from app.models import Album, Photo
+from app.models import Album, Look, Photo
+from app.steps.art_director import improve_page
 from app.steps.ceremony import decide_ceremonies, score_ceremonies
 from app.steps.clean import clean_photos
 from app.steps.embed import Embedder
 from app.steps.faces import FaceFinder
 from app.steps.layout import make_page
+from app.steps.picture import OpenCamera
 from app.steps.repeats import find_repeats
 from app.steps.story import plan_story
 from app.storage import Storage
@@ -28,6 +30,7 @@ CEREMONY_FIELDS = {
 }
 REPEAT_FIELDS = {"repeat_group", "is_spare"}
 BUILD = "build"
+REVIEW = "review"
 
 
 class Runner:
@@ -38,12 +41,14 @@ class Runner:
         load_embedder: Callable[[], Embedder],
         find_faces: FaceFinder,
         ai: AiClient,
+        open_camera: OpenCamera,
     ) -> None:
         self.database = database
         self.storage = storage
         self.load_embedder = load_embedder
         self.find_faces = find_faces
         self.ai = ai
+        self.open_camera = open_camera
         self.steps: dict[str, Callable[[str], None]] = {
             "clean": self._clean,
             "embed": self._embed,
@@ -59,6 +64,9 @@ class Runner:
             return
         if status.step == BUILD:  # the app was stopped while building
             self.build(album_id)
+            return
+        if status.step == REVIEW:
+            self.review(album_id)
             return
         for name, step in self.steps.items():
             if name in status.done_steps:
@@ -85,6 +93,40 @@ class Runner:
             self.database.set_state(album_id, "failed", step=BUILD, error=message)
             return
         self.database.set_state(album_id, "ready")
+
+    def review(self, album_id: str) -> None:
+        """Let the art director improve every page. On failure the last good album stays."""
+        self.database.set_state(album_id, "running", step=REVIEW)
+        try:
+            before = self.database.latest_album(album_id)
+            after, looks = self._improve(before)
+            if not looks:
+                raise RuntimeError("No page could be reviewed")
+            self.database.replace_reviews(album_id, looks)
+            if after != before:
+                self.database.add_version(after)
+        except Exception:
+            log.exception("Album %s could not be reviewed", album_id)
+            message = "The art director could not be reached. Your album is unchanged."
+            self.database.set_state(album_id, "failed", step=REVIEW, error=message)
+            return
+        self.database.set_state(album_id, "ready")
+
+    def _improve(self, album: Album) -> tuple[Album, list[Look]]:
+        album_id, version = album.album_id, album.version
+        all_looks: list[Look] = []
+        photos = self.database.photos(album_id)
+        with self.open_camera(album_id) as photograph:
+            for page in album.pages:
+
+                def save(number: int, look: int, picture: bytes) -> str:
+                    name = f"page-{number}-look-{look}-version-{version}.jpg"
+                    self.storage.save_picture(album_id, name, picture)
+                    return name
+
+                album, looks = improve_page(album, page.page, photos, self.ai, photograph, save)
+                all_looks += looks
+        return album, all_looks
 
     def _make_album(self, album_id: str) -> Album:
         photos = self.database.photos(album_id)

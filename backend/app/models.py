@@ -190,3 +190,15 @@ class Look(BaseModel):
     fix: str  # what was tried after this look, in words
     kept: bool = False  # true for the version that stayed
     picture: str = ""  # file name
+
+
+class ChatMessage(BaseModel):
+    request_id: str = Field(min_length=8, max_length=64)
+    message: str = Field(min_length=1, max_length=500)
+    page: int = 1
+
+
+class ChatAnswer(BaseModel):
+    changed: bool
+    reply: str
+    page: int | None = None

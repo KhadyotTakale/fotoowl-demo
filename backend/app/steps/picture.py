@@ -1,13 +1,15 @@
 """Takes a picture of an album page, exactly as it looks on the screen."""
 
 from collections.abc import Callable, Iterator
-from contextlib import contextmanager
+from contextlib import AbstractContextManager, contextmanager
 
-from playwright.sync_api import sync_playwright
+from playwright.sync_api import Route, sync_playwright
 
 from app import config
+from app.models import Album, AlbumPage
 
-TakePicture = Callable[[int], bytes]
+TakePicture = Callable[[AlbumPage], bytes]
+OpenCamera = Callable[[str], AbstractContextManager[TakePicture]]
 
 # The page is ready when every photo and the fonts are loaded.
 READY = """() => {
@@ -18,7 +20,7 @@ READY = """() => {
 
 
 @contextmanager
-def camera(album_id: str) -> Iterator[TakePicture]:
+def open_camera(album_id: str) -> Iterator[TakePicture]:
     """Opens one hidden browser and takes as many page pictures as needed."""
     size = {"width": config.PICTURE_WIDTH, "height": config.PICTURE_WIDTH // 3}
     with sync_playwright() as playwright:
@@ -27,8 +29,17 @@ def camera(album_id: str) -> Iterator[TakePicture]:
             tab = browser.new_page(viewport=size)
             tab.set_default_timeout(config.PICTURE_TIMEOUT_MS)
 
-            def take(number: int) -> bytes:
-                tab.goto(f"{config.SCREEN_URL}/print/{album_id}/{number}")
+            def take(page: AlbumPage) -> bytes:
+                # Give the screen this version of the page, which may not be saved yet.
+                album = Album(album_id=album_id, planned_by="rules", pages=[page])
+
+                def answer(route: Route) -> None:
+                    route.fulfill(json=album.model_dump(mode="json"))
+
+                address = f"**/api/albums/{album_id}"
+                tab.unroute(address)
+                tab.route(address, answer)
+                tab.goto(f"{config.SCREEN_URL}/print/{album_id}/{page.page}")
                 tab.wait_for_function(READY)
                 return tab.locator("[data-page]").screenshot(
                     type="jpeg", quality=config.PICTURE_QUALITY

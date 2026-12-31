@@ -100,7 +100,7 @@ OpenCLIP should use the Mac's GPU (`mps`) when available, and the CPU otherwise.
 
 ## Rules for each step
 
-Numbers marked (start) are first guesses. Keep them in the config file and tune them on labelled photos.
+All numbers are in the config file. They were chosen on the 41 demo photos with `scripts/compare_demo.py`.
 
 ### 1. Clean photos
 
@@ -120,16 +120,16 @@ Numbers marked (start) are first guesses. Keep them in the config file and tune 
 
 - Write 3 to 5 short descriptions for each ceremony and average their text embeddings.
 - Compare each photo with every ceremony, and turn the results into scores that add up to 1.
-- If the best score leads the second by less than 0.15 (start), the photo is **unsure**.
-- An unsure photo takes the ceremony of the nearest confident photo within 10 minutes (start).
+- If the best score leads the second by less than 0.3, the photo is **unsure**.
+- An unsure photo takes the ceremony of the nearest confident photo within 10 minutes.
 - If the photo's own time is unknown, use the photos just before and after it in file order, but only if both are confident and agree.
 - If neither rule gives an answer, mark it `needs_review` and let the user choose.
 - Save where the answer came from: `clip`, `trained`, `time` or `user`. A user's choice always wins.
 
 ### 4. Repeats
 
-- Two photos are repeats when similarity is at least 0.95 (start) **and** they were taken within 10 seconds (start).
-- If a time is unknown, require 0.97 (start) and at most 3 places apart in file order.
+- Two photos are repeats when similarity is at least 0.89, they were taken within 10 seconds, **and** both are tall or both are wide.
+- If a time is unknown, require 0.95 and at most 3 places apart in file order.
 - We do not use SHA-256 to find repeats. It finds only identical files, and embeddings already catch those.
 - Keep the sharpest photo in the group. The others become spares, which swaps can use later. Never delete them.
 
@@ -151,7 +151,7 @@ Numbers marked (start) are first guesses. Keep them in the config file and tune 
 
 ### 7. Layout
 
-- No AI here. There are about 6 templates, each with fixed photo places.
+- No AI here. There are 19 templates and their mirror images, each with fixed photo places. The backend holds the places, and the frontend only draws them.
 - Reject a template if any detected face is cut or sits on the fold.
 - Score the rest by how well photo shapes fit, how big the main photo is, and how much empty space is left.
 - If no template passes, use fewer photos on that page.
@@ -272,6 +272,7 @@ SQLite stores where each photo is, not the photo itself. We use no paid cloud st
 | `GET /albums/{id}/people`, `PATCH /people/{id}` | See and name people |
 | `POST /albums/{id}/build` | Plan and lay out the album |
 | `POST /albums/{id}/review` | Run the art director |
+| `GET /albums/{id}/reviews` | What the art director saw: scores, reasons and pictures |
 | `GET /albums/{id}` | Latest album |
 | `POST /albums/{id}/chat` | Typed change |
 | `POST /albums/{id}/undo` | Go back one version |

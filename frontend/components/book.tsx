@@ -1,58 +1,112 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
+import { ArtDirector } from "@/components/art-director";
+import { Chat } from "@/components/chat";
 import { Spread } from "@/components/spread";
-import { type Album, api, messageOf } from "@/lib/api";
+import {
+  type Album,
+  type AlbumStatus,
+  type Look,
+  api,
+  messageOf,
+} from "@/lib/api";
+
+const wait = (time: number) => new Promise((done) => setTimeout(done, time));
 
 export function Book({ albumId }: { albumId: string }) {
   const [album, setAlbum] = useState<Album | null>(null);
+  const [looks, setLooks] = useState<Look[]>([]);
   const [problem, setProblem] = useState<string | null>(null);
+  const [reviewing, setReviewing] = useState(false);
   const [current, setCurrent] = useState(0);
 
-  useEffect(() => {
-    let active = true;
-    api<Album>(`/albums/${albumId}`)
-      .then((found) => active && setAlbum(found))
-      .catch((error) => active && setProblem(messageOf(error)));
-    return () => {
-      active = false;
-    };
+  const load = useCallback(async () => {
+    const [nextAlbum, nextLooks] = await Promise.all([
+      api<Album>(`/albums/${albumId}`),
+      api<Look[]>(`/albums/${albumId}/reviews`),
+    ]);
+    setAlbum(nextAlbum);
+    setLooks(nextLooks);
   }, [albumId]);
+
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- state is set after the request
+    load().catch((error) => setProblem(messageOf(error)));
+  }, [load]);
 
   const last = album ? album.pages.length - 1 : 0;
 
   useEffect(() => {
     function turn(event: KeyboardEvent) {
       if (event.target instanceof HTMLInputElement) return;
-      if (event.key === "ArrowRight") setCurrent((now) => Math.min(now + 1, last));
+      if (event.key === "ArrowRight")
+        setCurrent((now) => Math.min(now + 1, last));
       if (event.key === "ArrowLeft") setCurrent((now) => Math.max(now - 1, 0));
     }
     window.addEventListener("keydown", turn);
     return () => window.removeEventListener("keydown", turn);
   }, [last]);
 
-  if (problem)
-    return (
+  async function review() {
+    setReviewing(true);
+    setProblem(null);
+    try {
+      let status = await api<AlbumStatus>(`/albums/${albumId}/review`, {
+        method: "POST",
+      });
+      while (status.state === "running") {
+        await wait(1500);
+        status = await api<AlbumStatus>(`/albums/${albumId}/status`);
+      }
+      if (status.state === "failed") setProblem(status.error);
+      await load();
+    } catch (error) {
+      setProblem(messageOf(error));
+    } finally {
+      setReviewing(false);
+    }
+  }
+
+  if (!album)
+    return problem ? (
       <p role="alert" className="text-henna">
         {problem}
       </p>
+    ) : (
+      <p className="text-quiet">Opening the album</p>
     );
-  if (!album) return <p className="text-quiet">Opening the album</p>;
 
-  const page = album.pages[current];
+  const page = album.pages[Math.min(current, last)];
   return (
     <div className="space-y-6">
-      <div className="flex items-center justify-between text-sm text-quiet">
+      <div className="flex items-center justify-between gap-6 text-sm text-quiet">
         <Link href={`/albums/${albumId}`} className="hover:text-ink">
           Back to the photos
         </Link>
         <p aria-live="polite" className="tabular-nums">
           Page {current + 1} of {album.pages.length}
         </p>
+        <button
+          type="button"
+          onClick={review}
+          disabled={reviewing}
+          className="cursor-pointer border border-line px-4 py-2 text-ink disabled:cursor-default disabled:opacity-60"
+        >
+          {reviewing ? "The art director is looking…" : "Ask the art director"}
+        </button>
       </div>
+      {problem && (
+        <p role="alert" className="text-henna">
+          {problem}
+        </p>
+      )}
       <div className="overflow-hidden shadow-[0_18px_50px_-18px_rgb(0_0_0/0.35)]">
-        <div key={current} className="motion-safe:animate-[turn_420ms_ease-out]">
+        <div
+          key={`${current}-${album.version}`}
+          className="motion-safe:animate-[turn_420ms_ease-out]"
+        >
           <Spread albumId={albumId} page={page} />
         </div>
       </div>
@@ -87,6 +141,19 @@ export function Book({ albumId }: { albumId: string }) {
           onClick={() => setCurrent(current + 1)}
         />
       </div>
+      <Chat
+        albumId={albumId}
+        page={page.page}
+        canUndo={album.version > 1 && !reviewing}
+        onChange={async (changed) => {
+          await load();
+          if (changed) setCurrent(changed - 1);
+        }}
+      />
+      <ArtDirector
+        albumId={albumId}
+        looks={looks.filter((look) => look.page === page.page)}
+      />
     </div>
   );
 }

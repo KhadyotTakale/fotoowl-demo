@@ -33,11 +33,58 @@ How each part works, why it was built this way and where it fails.
 ### Ceremony
 - **What:** compares each photo with 3 to 5 written descriptions of each ceremony. This is zero-shot classification.
 - **Why this:** we have no labelled photos to train on yet.
-- **How:** if the best score does not lead the second by 0.15, the photo is unsure and takes the ceremony of a confident photo taken within 10 minutes.
-- **Where it fails:** it can be confident and wrong. In a first trial on 40 photos of one Bengali wedding, five of the six daytime portraits were called bidaai instead of haldi. The time rule did not help, because the wrong photos were confident. The descriptions still need tuning.
+- **How:** if the best score does not lead the second by 0.3, the photo is unsure and takes the ceremony of a confident photo taken within 10 minutes.
+- **Where it fails:** it can be confident and wrong, and then the time rule does not help. With the first descriptions, most wrong photos were called bidaai, because its descriptions mostly said "a bride".
 
 ### Repeats
 - **What:** finds almost identical photos and keeps the sharpest.
 - **Why this:** similarity alone would remove the same pose taken 20 minutes later. Time alone would remove two different photos taken seconds apart.
-- **How:** two photos are repeats when similarity is at least 0.95 and they are at most 10 seconds apart. Sharpness is how strongly brightness changes between neighbouring pixels.
-- **Where it fails:** 0.95 is a first guess and looks too strict. In the same trial, shots taken 0 to 2 seconds apart scored 0.90 to 0.93 and were both kept.
+- **How:** two photos are repeats when similarity is at least 0.89, they are at most 10 seconds apart and both are tall or both are wide. Sharpness is how strongly brightness changes between neighbouring pixels.
+- **Where it fails:** when something large moves between two shots. Photos 37 and 38 are one second apart, but a cloth now covers the bride's face, and similarity drops to 0.86.
+
+## Phase 2: First album
+
+### Story planner
+- **What:** the LLM decides which photos go together, in what order, and writes short titles.
+- **Why this:** choosing a story is a judgement, which an LLM does well. It gets only text, such as `photo 3: haldi, 13:25, 2 faces, tall, sharp`, so no photo leaves the Mac.
+- **How:** Pydantic checks the shape of the answer. Then our rules check it: every photo exists, is not a spare, is used once, fits the page's ceremony, and there are at most 4 on a page. A bad plan is sent back once with the reasons. After a second bad plan, plain code makes a simple plan in time order.
+- **Where it fails:** it cannot see the photos, so it may put two similar poses on one page.
+
+### Layout engine
+- **What:** chooses a template and decides how each photo is cropped.
+- **Why this:** cutting a face is never acceptable, and code can guarantee that rule for every face it knows about. An AI cannot.
+- **How:** each template is a list of places in inches on a 36 x 12 page. Code tries every template with the right number of photos, moves each crop so all faces stay inside, and refuses it if a face is cut or on the fold. The rest get a score for fit, size of the big photo and empty space. If nothing passes, it uses fewer photos.
+- **Where it fails:** it protects only the faces YuNet finds. A face turned away or covered can still be cropped.
+
+### AI client
+- **What:** the only code that talks to an online AI.
+- **How:** it asks Groq, then Gemini if Groq fails. Good answers are saved with a key made from the model, the prompt and the question, so the same question is asked online only once.
+
+## Phase 4: Art director
+
+- **What:** looks at a picture of the finished page, gives it 0 to 10 points, picks one fix and looks again.
+- **Why this:** a page can follow every rule and still look weak. Only something that sees the page can notice.
+- **How:** LangGraph runs a loop of two steps, look and fix. It stops at 8 points, after 3 looks, when a fix does not raise the score, or when a fix is refused. The best version is kept, which may be the original. The fix goes through the same code as a typed change, so the AI cannot break the layout.
+- **Why it is an agent:** it acts, sees the result of its action and decides what to do next.
+- **Where it fails:** the score is the AI's own opinion. It is not proof that a page is better.
+
+## Phase 5: Change by typing
+
+- **What:** a message in any language becomes one allowed action. This is the idea behind tool calling.
+- **How:** the LLM fills in the action. Code finds the photos, checks the result and saves a new version. Undo removes the newest version.
+- **Search:** the words become 512 numbers with OpenCLIP and are compared with the photos. This is semantic search. It is not RAG, because no LLM writes an answer from what was found.
+- **Double clicks:** each message has a request ID. The answer and the new version are saved together, so the same ID can never change the album twice. This is called idempotency.
+- **Where it failed, and the fix:**
+  - "sacred fire" did not find the fire photos. Searching for "a wedding photo of sacred fire" put them first and second.
+  - When the right photos were already used, the next best one was added and the app said "Done". Now it says which page they are on.
+
+## Settings chosen on the demo photos
+
+Measured with `scripts/compare_demo.py` on the 41 demo photos. These photos were used to choose the settings, so this is **not** the accuracy of the app.
+
+| What | Before | After | What changed |
+|---|---|---|---|
+| Correct ceremony, with the time rule | 27 of 41 | 40 of 41 | Descriptions that say what is special about each ceremony, instead of "a bride" in most of them. Unsure margin from 0.15 to 0.3 |
+| Repeat pairs found | 5 of 15 | 12 of 15 | Similarity from 0.95 to 0.89. A tall and a wide shot no longer count as repeats |
+
+The one wrong photo is number 5, a haldi portrait from the side. The app is confident that it is shaadi, so the time rule does not step in.

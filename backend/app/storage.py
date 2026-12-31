@@ -13,6 +13,7 @@ from PIL import Image
 from app import config
 
 SAFE_ID = re.compile(r"[a-z0-9]{1,40}")
+SAFE_PICTURE = re.compile(r"[a-z0-9-]{1,60}\.jpg")
 SUFFIXES = {".jpg", ".png"}
 
 
@@ -70,6 +71,14 @@ class Storage:
 
     def read_small(self, album_id: str, photo_id: int) -> Image.Image:
         return self._read(self.small_path(album_id, photo_id))
+
+    def save_picture(self, album_id: str, name: str, data: bytes) -> None:
+        self._replace(self.picture_path(album_id, name), data)
+
+    def picture_path(self, album_id: str, name: str) -> Path:
+        if not SAFE_PICTURE.fullmatch(name):
+            raise ValueError("Bad picture name")
+        return self._path(album_id, "reviews", name)
 
     def save_embeddings(self, album_id: str, ids: list[int], vectors: np.ndarray) -> None:
         buffer = BytesIO()

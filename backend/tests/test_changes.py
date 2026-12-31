@@ -1,0 +1,221 @@
+"""Typed changes, undo and the art director, through the API."""
+
+import json
+import time
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
+from pathlib import Path
+
+import pytest
+from fastapi.testclient import TestClient
+from helpers import FakeEmbedder, jpg, no_ai, zip_of
+
+from app import config
+from app.main import create_app
+from app.models import AlbumPage
+
+
+class Ai:
+    """Answers the story, the chat and the review with prepared answers."""
+
+    __name__ = "ai"
+
+    def __init__(self) -> None:
+        self.next_answers: list[object] = []
+        self.questions: list[str] = []
+
+    def __call__(self, model: str, system: str, question: str, image: bytes | None) -> str:
+        self.questions.append(question)
+        if not self.next_answers:
+            raise ConnectionError
+        answer = self.next_answers.pop(0)
+        return answer if isinstance(answer, str) else json.dumps(answer)
+
+
+@contextmanager
+def fake_camera(album_id: str) -> Iterator[Callable[[AlbumPage], bytes]]:
+    yield lambda page: page.model_dump_json().encode()
+
+
+STORY = {
+    "pages": [
+        {"ceremony": "haldi", "title": "Morning", "photos": [1, 2]},
+        {"ceremony": "shaadi", "title": "Night", "photos": [5]},
+    ]
+}
+
+
+@pytest.fixture
+def ai() -> Ai:
+    return Ai()
+
+
+@pytest.fixture
+def client(tmp_path: Path, ai: Ai) -> Iterator[TestClient]:
+    app = create_app(tmp_path, FakeEmbedder, lambda image: [], (ai, no_ai), fake_camera)
+    with TestClient(app) as client:
+        yield client
+
+
+def wait(client: TestClient, album_id: str) -> dict:
+    for _ in range(200):
+        status = client.get(f"/albums/{album_id}/status").json()
+        if status["state"] != "running":
+            return status
+        time.sleep(0.02)
+    raise AssertionError("The album did not finish")
+
+
+@pytest.fixture
+def album_id(client: TestClient, ai: Ai) -> str:
+    """Photos 1 to 4 are haldi and 5 is shaadi. Page 1 shows 1 and 2, page 2 shows 5."""
+    files = {f"{n}.jpg": jpg("haldi", f"2026:02:10 1{n}:00:00") for n in range(1, 5)}
+    files["5.jpg"] = jpg("shaadi", "2026:02:10 19:00:00")
+    sent = {"file": ("a.zip", zip_of(files))}
+    album_id = client.post("/albums", files=sent).json()["album_id"]
+    wait(client, album_id)
+    ai.next_answers = [STORY]
+    client.post(f"/albums/{album_id}/build")
+    assert wait(client, album_id)["state"] == "ready"
+    return album_id
+
+
+def say(client: TestClient, album_id: str, words: str = "More", request: str = "r-0000001") -> dict:
+    body = {"request_id": request, "message": words, "page": 1}
+    return client.post(f"/albums/{album_id}/chat", json=body).json()
+
+
+def pages(client: TestClient, album_id: str) -> list[list[int]]:
+    return [page["photos"] for page in client.get(f"/albums/{album_id}").json()["pages"]]
+
+
+ADD = {"action": "add_photos", "page": 1}
+
+
+def test_a_message_changes_the_album_and_undo_brings_it_back(
+    client: TestClient, ai: Ai, album_id: str
+) -> None:
+    ai.next_answers = [ADD]
+    assert say(client, album_id) == {
+        "changed": True,
+        "reply": "Done. Page 1 is updated.",
+        "page": 1,
+    }
+    assert pages(client, album_id) == [[1, 2, 3], [5]]
+    assert "looking at page 1" in ai.questions[-1]
+
+    assert client.post(f"/albums/{album_id}/undo").status_code == 200
+    assert pages(client, album_id) == [[1, 2], [5]]
+    assert client.post(f"/albums/{album_id}/undo").status_code == 409
+
+
+def test_the_same_request_twice_makes_one_change(client: TestClient, ai: Ai, album_id: str) -> None:
+    ai.next_answers = [ADD, ADD]
+    assert say(client, album_id) == say(client, album_id)
+    assert pages(client, album_id) == [[1, 2, 3], [5]]
+    assert len(ai.next_answers) == 1
+
+
+@pytest.mark.parametrize(
+    ("answer", "reply"),
+    [
+        ({**ADD, "ceremony": "reception"}, "There are no reception photos in this album."),
+        ({**ADD, "ceremony": "shaadi"}, "Page 1 is a haldi page. Choose another page."),
+        (
+            {"action": "no_action", "reason": "I do not know her."},
+            "I do not know her.",
+        ),
+        ({"action": "delete_album"}, "I could not work that out"),
+        ("not json", "I could not work that out"),
+    ],
+)
+def test_impossible_requests_change_nothing(
+    client: TestClient, ai: Ai, album_id: str, answer: object, reply: str
+) -> None:
+    ai.next_answers = [answer]
+    said = say(client, album_id)
+    assert said["changed"] is False
+    assert said["reply"].startswith(reply)
+    assert client.get(f"/albums/{album_id}").json()["version"] == 1
+
+
+def test_a_search_with_no_match_changes_nothing(
+    client: TestClient, ai: Ai, album_id: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(config, "MIN_SEARCH_SIMILARITY", 2)
+    monkeypatch.setattr(FakeEmbedder, "texts", lambda self, texts: [[1, 0, 0, 0, 0, 0]])
+    ai.next_answers = [{**ADD, "search": "a dog"}]
+    assert say(client, album_id)["reply"] == "I found no photo that fits those words."
+
+
+GOOD = dict.fromkeys(
+    (
+        "strong_main_photo",
+        "no_similar_photos",
+        "balance_and_space",
+        "matching_light",
+        "people_visible",
+    ),
+    2,
+)
+WEAK = dict.fromkeys(GOOD, 1)
+NOTHING = {"action": "no_action", "reason": "Fine."}
+
+
+def test_the_art_director_improves_the_album(client: TestClient, ai: Ai, album_id: str) -> None:
+    fix = {"action": "remove_photo", "page": 1, "photo_id": 2}
+    ai.next_answers = [
+        {**WEAK, "reason": "Too alike.", "fix": fix},
+        {**GOOD, "reason": "Calm.", "fix": NOTHING},
+        {**GOOD, "reason": "Strong.", "fix": NOTHING},
+    ]
+    client.post(f"/albums/{album_id}/review")
+    assert wait(client, album_id)["state"] == "ready"
+
+    assert pages(client, album_id) == [[1], [5]]
+    looks = client.get(f"/albums/{album_id}/reviews").json()
+    assert [(look["page"], look["score"], look["kept"]) for look in looks] == [
+        (1, 5, False),
+        (1, 10, True),
+        (2, 10, True),
+    ]
+    picture = client.get(f"/albums/{album_id}/reviews/{looks[0]['picture']}")
+    assert picture.status_code == 200
+    assert client.get(f"/albums/{album_id}/reviews/..%2Fupload.zip").status_code == 404
+
+
+def test_the_album_stays_when_the_art_director_fails(
+    client: TestClient, ai: Ai, album_id: str
+) -> None:
+    client.post(f"/albums/{album_id}/review")
+    status = wait(client, album_id)
+    assert (status["state"], status["step"]) == ("failed", "review")
+    assert client.get(f"/albums/{album_id}").json()["version"] == 1
+
+
+@pytest.mark.parametrize(
+    ("likeness", "reply", "expected"),
+    [
+        # How well photos 1 to 5 fit the words. Page 1 shows 1 and 2, page 2 shows 5.
+        ([0.1, 0.1, 0.5, 0.4, 0.1], "Done. Page 1 is updated.", [1, 2, 3]),
+        ([0.1, 0.1, 0.1, 0.4, 0.5], "That fits shaadi, but page 1 is a haldi page.", [1, 2]),
+        ([0.5, 0.1, 0.4, 0.1, 0.1], "The photos that fit best are already on page 1.", [1, 2]),
+    ],
+)
+def test_the_next_best_photo_is_not_passed_off_as_a_match(
+    client: TestClient,
+    ai: Ai,
+    album_id: str,
+    monkeypatch: pytest.MonkeyPatch,
+    likeness: list[float],
+    reply: str,
+    expected: list[int],
+) -> None:
+    def ranked(*_: object) -> list[tuple[int, float]]:
+        pairs = [(number, score) for number, score in enumerate(likeness, 1) if score >= 0.2]
+        return sorted(pairs, key=lambda pair: -pair[1])
+
+    monkeypatch.setattr("app.chat.rank_photos", ranked)
+    ai.next_answers = [{**ADD, "search": "the sacred fire"}]
+    assert say(client, album_id)["reply"] == reply
+    assert pages(client, album_id)[0] == expected
