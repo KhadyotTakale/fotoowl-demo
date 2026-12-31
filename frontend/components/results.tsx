@@ -21,12 +21,14 @@ export function Results({
   albumId,
   photos,
   skipped,
+  outdated,
   onUpdateAlbum,
   onChange,
 }: {
   albumId: string;
   photos: Photo[];
   skipped: AlbumStatus["skipped"];
+  outdated: boolean;
   onUpdateAlbum: () => void;
   onChange: (photo: Photo) => void;
 }) {
@@ -105,8 +107,9 @@ export function Results({
           </ul>
         </details>
       )}
-      {changed && (
+      {(changed || outdated) && (
         <UpdateBar
+          albumId={albumId}
           text="Your correction is saved."
           onUpdate={onUpdateAlbum}
         />

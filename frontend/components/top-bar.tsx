@@ -53,7 +53,7 @@ export function TopBar() {
             </nav>
             <Link
               href="/"
-              className="flex h-10 items-center rounded-full border border-line px-4 font-label text-sm font-semibold transition hover:border-ink/30"
+              className="flex h-10 items-center rounded-full border border-line px-4 whitespace-nowrap font-label text-sm font-semibold transition hover:border-ink/30"
             >
               New album
             </Link>

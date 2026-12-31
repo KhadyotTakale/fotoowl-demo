@@ -106,6 +106,6 @@ def test_a_title_that_guesses_what_a_photo_shows_is_dropped() -> None:
             ]
         }
     )
-    cleaned = without_guesses(plan)
+    cleaned = without_guesses(plan, set())
     assert [page.title for page in cleaned.pages] == ["", "Golden morning"]
     assert [page.photos for page in cleaned.pages] == [[1], [2]]

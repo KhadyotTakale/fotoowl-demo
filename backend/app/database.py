@@ -6,7 +6,17 @@ from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from pathlib import Path
 
-from app.models import Album, AlbumStatus, ChatAnswer, Credit, Look, Person, Photo, SkippedFile
+from app.models import (
+    Album,
+    AlbumCard,
+    AlbumStatus,
+    ChatAnswer,
+    Credit,
+    Look,
+    Person,
+    Photo,
+    SkippedFile,
+)
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS albums (
@@ -21,6 +31,11 @@ CREATE TABLE IF NOT EXISTS album_extras (
     album_id TEXT PRIMARY KEY REFERENCES albums(id),
     credit TEXT,
     progress TEXT
+);
+CREATE TABLE IF NOT EXISTS album_flags (
+    album_id TEXT PRIMARY KEY REFERENCES albums(id),
+    outdated INTEGER NOT NULL DEFAULT 0,
+    reviewed_version INTEGER
 );
 CREATE TABLE IF NOT EXISTS done_steps (
     album_id TEXT NOT NULL REFERENCES albums(id),
@@ -99,6 +114,41 @@ class Database:
                 "UPDATE album_extras SET progress = ? WHERE album_id = ?", (progress, album_id)
             )
 
+    def set_outdated(self, album_id: str, outdated: bool) -> None:
+        """Remember that a ceremony or a name was corrected after the album was made."""
+        with self._open() as db:
+            db.execute(
+                """INSERT INTO album_flags (album_id, outdated) VALUES (?, ?)
+                ON CONFLICT (album_id) DO UPDATE SET outdated = excluded.outdated""",
+                (album_id, int(outdated)),
+            )
+
+    def recent_albums(self, limit: int) -> list[AlbumCard]:
+        """The user's own albums, newest first. The sample is shown in its own place."""
+        with self._open() as db:
+            rows = db.execute(
+                """SELECT albums.id,
+                (SELECT COUNT(*) FROM photos WHERE album_id = albums.id) AS photos,
+                (SELECT album FROM album_versions WHERE album_id = albums.id
+                 ORDER BY version DESC LIMIT 1) AS album
+                FROM albums LEFT JOIN album_extras ON album_id = albums.id
+                WHERE credit IS NULL AND state != 'failed'
+                ORDER BY albums.rowid DESC LIMIT ?""",
+                (limit,),
+            ).fetchall()
+        cards = []
+        for row in rows:
+            album = Album.model_validate_json(row["album"]) if row["album"] else None
+            cards.append(
+                AlbumCard(
+                    album_id=row["id"],
+                    photos=row["photos"],
+                    pages=len(album.pages) if album else 0,
+                    first_page=album.pages[0] if album else None,
+                )
+            )
+        return cards
+
     def finished_sample(self) -> str | None:
         """The newest finished album that was made from the sample photos."""
         with self._open() as db:
@@ -122,9 +172,10 @@ class Database:
     def status(self, album_id: str) -> AlbumStatus | None:
         with self._open() as db:
             row = db.execute(
-                """SELECT albums.*, credit, progress,
+                """SELECT albums.*, credit, progress, outdated,
                 EXISTS (SELECT 1 FROM album_versions WHERE album_id = albums.id) AS has_album
-                FROM albums LEFT JOIN album_extras ON album_id = albums.id WHERE albums.id = ?""",
+                FROM albums LEFT JOIN album_extras ON album_extras.album_id = albums.id
+                LEFT JOIN album_flags ON album_flags.album_id = albums.id WHERE albums.id = ?""",
                 (album_id,),
             ).fetchone()
             if row is None:
@@ -141,6 +192,7 @@ class Database:
             skipped=json.loads(row["skipped"]),
             has_album=bool(row["has_album"]),
             progress=row["progress"],
+            outdated=bool(row["outdated"] and row["has_album"]),
             credit=Credit.model_validate_json(row["credit"]) if row["credit"] else None,
         )
 
@@ -247,12 +299,21 @@ class Database:
     def undo(self, album_id: str) -> bool:
         """Go back one version. The first version always stays."""
         with self._open() as db:
-            done = db.execute(
-                """DELETE FROM album_versions WHERE album_id = ? AND version > 1 AND version =
-                (SELECT MAX(version) FROM album_versions WHERE album_id = ?)""",
-                (album_id, album_id),
+            db.execute("BEGIN IMMEDIATE")
+            row = db.execute(
+                "SELECT MAX(version) AS version FROM album_versions WHERE album_id = ?", (album_id,)
+            ).fetchone()
+            if (row["version"] or 0) < 2:
+                return False
+            key = (album_id, row["version"])
+            db.execute("DELETE FROM album_versions WHERE album_id = ? AND version = ?", key)
+            # The art director's notes belong to the version it made, so they go too.
+            db.execute(
+                """DELETE FROM page_reviews WHERE album_id = ? AND EXISTS (SELECT 1 FROM album_flags
+                WHERE album_id = page_reviews.album_id AND reviewed_version = ?)""",
+                key,
             )
-            return done.rowcount > 0
+            return True
 
     def chat_answer(self, album_id: str, request_id: str) -> ChatAnswer | None:
         with self._open() as db:
@@ -269,15 +330,31 @@ class Database:
         with self._open() as db:
             db.execute("BEGIN IMMEDIATE")
             if album:
-                self._insert_version(db, album)
+                now = db.execute(
+                    """SELECT state, (SELECT MAX(version) FROM album_versions
+                    WHERE album_id = albums.id) AS version FROM albums WHERE id = ?""",
+                    (album_id,),
+                ).fetchone()
+                if now["state"] == "running" or now["version"] != album.version:
+                    reply = "The album was changed in another place just now. Please try again."
+                    answer = ChatAnswer(changed=False, reply=reply)
+                else:
+                    self._insert_version(db, album)
             db.execute(
                 "INSERT INTO chat_requests VALUES (?, ?, ?)",
                 (album_id, request_id, answer.model_dump_json()),
             )
         return answer
 
-    def replace_reviews(self, album_id: str, looks: list[Look]) -> None:
+    def replace_reviews(self, album_id: str, looks: list[Look], version: int | None) -> None:
+        """Save the art director's notes, and which album version they belong to."""
         with self._open() as db:
+            db.execute(
+                """INSERT INTO album_flags (album_id, reviewed_version) VALUES (?, ?)
+                ON CONFLICT (album_id)
+                DO UPDATE SET reviewed_version = excluded.reviewed_version""",
+                (album_id, version),
+            )
             db.execute("DELETE FROM page_reviews WHERE album_id = ?", (album_id,))
             db.executemany(
                 "INSERT INTO page_reviews VALUES (?, ?, ?, ?)",

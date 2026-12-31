@@ -10,6 +10,7 @@ from langgraph.graph import END, START, StateGraph
 from app import config
 from app.actions import CannotApply, apply_action, find_page, unused_photos
 from app.ai_client import AiClient, AiUnavailable, BadAnswer
+from app.checks import without_relations
 from app.models import Album, AlbumPage, Box, Look, NoAction, Photo, Review
 from app.steps.people import describe_faces
 
@@ -100,6 +101,7 @@ def improve_page(
     likeness: Likeness,
 ) -> tuple[Album, list[Look]]:
     """Look, score, fix and look again. Always returns the best version seen."""
+    known = {name for group in names.values() for name in group}
 
     def look(state: State) -> dict:
         album, looks = state["album"], state["looks"]
@@ -120,7 +122,7 @@ def improve_page(
             page=number,
             look=len(looks) + 1,
             score=score,
-            reason=review.reason,
+            reason=without_relations(review.reason, known) or config.NO_REASON,
             fix="",
             picture=name,
         )

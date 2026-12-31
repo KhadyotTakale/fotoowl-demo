@@ -182,3 +182,16 @@ def test_the_sample_wedding_always_carries_its_credit(client: TestClient, tmp_pa
     client.post(f"/albums/{album_id}/build")
     assert wait(client, album_id)["has_album"] is True
     assert client.get("/sample").json()["album_id"] == album_id
+
+
+def test_only_broken_photos_are_explained(client: TestClient) -> None:
+    status = wait(client, upload(client, {"1.jpg": b"not a photo"}))
+    assert status["state"] == "failed"
+    assert "could be opened" in status["error"]
+
+
+def test_heic_photos_are_explained(client: TestClient) -> None:
+    sent = [("file", ("a.heic", b"x")), ("file", ("b.heic", b"x"))]
+    response = client.post("/albums", files=sent)
+    assert response.status_code == 400
+    assert "HEIC" in response.json()["detail"]

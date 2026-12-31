@@ -47,5 +47,5 @@ def test_turns_photos_upright_and_shrinks_them(tmp_path: Path) -> None:
 
 
 def test_a_zip_without_photos_fails(tmp_path: Path) -> None:
-    with pytest.raises(ValueError, match="No usable photos"):
+    with pytest.raises(ValueError, match="could be opened"):
         clean(tmp_path, {"list.pdf": b"%PDF"})

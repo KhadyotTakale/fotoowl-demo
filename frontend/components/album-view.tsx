@@ -86,6 +86,7 @@ export function AlbumView({ albumId }: { albumId: string }) {
           albumId={albumId}
           photos={photos}
           skipped={status.skipped}
+          outdated={status.outdated}
           onUpdateAlbum={() => start("build")}
           onChange={(changed) =>
             setPhotos((old) =>

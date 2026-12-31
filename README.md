@@ -82,6 +82,7 @@ On the 41 demo photos. **These photos were also used to choose the settings, so 
 - Very similar photos are missed when they fall just under the limit, so two can land on one page.
 - Only faces that YuNet finds are protected from being cut.
 - The art director's score is an AI's opinion, not proof that a page is better.
+- iPhone HEIC photos do not work yet, and an album cannot be deleted in the app.
 - The app knows only the people the user named, and a person seen in just one photo cannot be named.
 
 ## Check the code

@@ -1,5 +1,6 @@
 "use client";
 
+import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import { ArtDirector } from "@/components/art-director";
 import { Chat } from "@/components/chat";
@@ -13,6 +14,7 @@ import {
   type ChatAnswer,
   type Look,
   api,
+  follow,
   messageOf,
   runJob,
   sendJson,
@@ -27,9 +29,23 @@ function download(address: string) {
   link.click();
 }
 
+const PRINT_READY =
+  "Your print files are ready: one JPG for each page, 36 × 12 inches.";
+
 /** Pages where a later look was kept, which means the art director made them better. */
 const improvedPages = (looks: Look[]) =>
   looks.filter((item) => item.kept && item.look > 1).map((item) => item.page);
+
+function reviewReply(looks: Look[], pages: number): string {
+  const better = improvedPages(looks);
+  if (better.length === 0)
+    return "The art director looked at every page and changed nothing.";
+  const names =
+    better.length === pages
+      ? "every page"
+      : `page${better.length === 1 ? "" : "s"} ${better.join(", ")}`;
+  return `The art director improved ${names}. See why below.`;
+}
 
 export function Book({ albumId }: { albumId: string }) {
   const [album, setAlbum] = useState<Album | null>(null);
@@ -40,27 +56,54 @@ export function Book({ albumId }: { albumId: string }) {
   const [progress, setProgress] = useState<string | null>(null);
   const [current, setCurrent] = useState(0);
   const [picked, setPicked] = useState<number | null>(null);
+  const router = useRouter();
 
   const load = useCallback(async () => {
-    // The album may still be updating when this page opens.
-    let status = await api<AlbumStatus>(`/albums/${albumId}/status`);
-    while (status.state === "running") {
-      await new Promise((done) => setTimeout(done, 500));
-      status = await api<AlbumStatus>(`/albums/${albumId}/status`);
-    }
     const [nextAlbum, nextLooks] = await Promise.all([
       api<Album>(`/albums/${albumId}`),
       api<Look[]>(`/albums/${albumId}/reviews`),
     ]);
     setAlbum(nextAlbum);
     setLooks(nextLooks);
-    return nextLooks;
+    return reviewReply(nextLooks, nextAlbum.pages.length);
   }, [albumId]);
 
   useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- state is set after the request
-    load().catch((error) => setProblem(messageOf(error)));
-  }, [load]);
+    let active = true;
+
+    /** Work may already be running when this page opens, so show the album and follow it. */
+    async function open() {
+      const status = await api<AlbumStatus>(`/albums/${albumId}/status`);
+      if (!active) return;
+      if (!status.has_album) {
+        router.replace(`/albums/${albumId}`);
+        return;
+      }
+      const running = status.state === "running";
+      const job = status.step === "review" || status.step === "print";
+      if (!running) return void (await load());
+      if (job) {
+        await load();
+        if (!active) return;
+        setWork(status.step === "review" ? "review" : "print");
+      }
+      try {
+        await follow(albumId, (text) => active && setProgress(text));
+        const reply = await load();
+        if (active && status.step === "review") setReply(reply);
+        if (active && status.step === "print") setReply(PRINT_READY);
+      } finally {
+        if (active && job) {
+          setWork(null);
+          setProgress(null);
+        }
+      }
+    }
+    open().catch((error) => active && setProblem(messageOf(error)));
+    return () => {
+      active = false;
+    };
+  }, [albumId, load, router]);
 
   const last = album ? album.pages.length - 1 : 0;
   const index = Math.min(current, last);
@@ -105,8 +148,8 @@ export function Book({ albumId }: { albumId: string }) {
         sendJson("POST", { request_id: crypto.randomUUID(), ...body }),
       );
       changed = answer.changed;
+      await load(); // also when refused: the album may have changed in another tab
       if (changed) {
-        await load();
         setPicked(null);
         if (answer.page) setCurrent(answer.page - 1);
       }
@@ -126,31 +169,26 @@ export function Book({ albumId }: { albumId: string }) {
   const review = () =>
     run("review", async () => {
       await runJob(albumId, "review", setProgress);
-      const better = improvedPages(await load());
+      const reply = await load();
+      const seen = await api<Look[]>(`/albums/${albumId}/reviews`);
       setPicked(null);
-      if (better.length === 0)
-        return "The art director looked at every page and changed nothing.";
-      setCurrent(better[0] - 1);
-      const pages =
-        better.length === last + 1
-          ? "every page"
-          : `page${better.length === 1 ? "" : "s"} ${better.join(", ")}`;
-      return `The art director improved ${pages}. See why below.`;
+      setCurrent((now) => (improvedPages(seen)[0] ?? now + 1) - 1);
+      return reply;
     });
 
   const print = () =>
     run("print", async () => {
       await runJob(albumId, "print", setProgress);
       download(`/api/albums/${albumId}/print`);
-      return "Your print files are ready: one JPG for each page, 36 × 12 inches.";
+      return PRINT_READY;
     });
 
   if (!album)
     return problem ? (
       <Problem>{problem}</Problem>
     ) : (
-      <div className="aspect-[3/1] w-full animate-pulse rounded-2xl bg-ink/5">
-        <p className="sr-only">Opening the album</p>
+      <div className="grid aspect-[3/1] w-full animate-pulse place-items-center rounded-2xl bg-ink/5">
+        <p className="text-lg text-quiet">Opening the album…</p>
       </div>
     );
 
@@ -210,8 +248,8 @@ export function Book({ albumId }: { albumId: string }) {
         />
       </div>
 
-      <div className="flex min-h-13 items-center justify-center text-center">
-        {picked !== null ? (
+      <div className="flex min-h-13 flex-col items-center justify-center gap-3 text-center">
+        {picked !== null && (
           <PhotoTools
             page={page.page}
             photoId={picked}
@@ -219,9 +257,9 @@ export function Book({ albumId }: { albumId: string }) {
             onAction={(action: Action) => send("change", { action })}
             onClose={() => setPicked(null)}
           />
-        ) : problem ? (
-          <Problem>{problem}</Problem>
-        ) : (
+        )}
+        <Problem>{problem}</Problem>
+        {!problem && (reply || picked === null) && (
           <p role="status" className={reply ? "font-medium" : "text-quiet"}>
             {reply ?? "Click a photo to change it"}
           </p>

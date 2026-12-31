@@ -11,7 +11,7 @@ from app.database import Database
 from app.models import Album, FaceRef, Look, Photo
 from app.steps.art_director import improve_page
 from app.steps.ceremony import decide_ceremonies, score_ceremonies
-from app.steps.clean import clean_photos
+from app.steps.clean import NoPhotos, clean_photos
 from app.steps.embed import Embedder
 from app.steps.faces import FaceFinder
 from app.steps.layout import make_page
@@ -81,6 +81,9 @@ class Runner:
             self.database.set_state(album_id, "running", step=name)
             try:
                 step(album_id)
+            except NoPhotos as reason:
+                self.database.set_state(album_id, "failed", step=name, error=str(reason))
+                return
             except Exception:
                 log.exception("Album %s stopped at step %s", album_id, name)
                 message = f"Something went wrong in the step '{name}'. Please try again."
@@ -92,11 +95,16 @@ class Runner:
     def build(self, album_id: str) -> None:
         """Plan the story and lay out the pages. On failure the last good album stays."""
         self.database.set_state(album_id, "running", step=BUILD)
+        outdated = self.database.status(album_id).outdated
+        self.database.set_outdated(album_id, False)  # a correction from now on counts again
         try:
             self.database.add_version(self._make_album(album_id))
+            self.database.replace_reviews(album_id, [], None)  # they were about the old pages
         except Exception:
             log.exception("Album %s could not be built", album_id)
             message = "The album could not be made. Please try again."
+            if outdated:
+                self.database.set_outdated(album_id, True)
             self.database.set_state(album_id, "failed", step=BUILD, error=message)
             return
         self.database.set_state(album_id, "ready")
@@ -108,9 +116,9 @@ class Runner:
             better, looks = self._improve(album)
             if not looks:
                 raise RuntimeError("No page could be reviewed")
-            self.database.replace_reviews(album_id, looks)
             if better != album:
-                self.database.add_version(better)
+                better = self.database.add_version(better)
+            self.database.replace_reviews(album_id, looks, better.version)
 
         failed = "The art director could not be reached. Your album is unchanged."
         self._work_on_album(album_id, REVIEW, work, failed)

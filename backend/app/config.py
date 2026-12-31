@@ -47,6 +47,8 @@ SMALL_QUALITY = 90
 MAX_ZIP_BYTES = 500 * 1024 * 1024
 MAX_UNPACKED_BYTES = 2 * 1024 * 1024 * 1024
 MAX_PHOTOS = 500
+RECENT_ALBUMS = 6  # on the first screen
+PHOTO_ENDINGS = (".jpg", ".jpeg", ".png")
 MAX_PIXELS = 100_000_000
 
 # Embeddings
@@ -181,6 +183,14 @@ FACE_PADDING = 0.15  # room kept around a face, as a share of the face
 MIN_KEPT = 0.82  # a framed photo is cropped only if this much of it stays
 IDEAL_EMPTY = 0.45
 
+# An AI must never guess how real people are related. A word is allowed once the user used it.
+RELATION_WORDS = (
+    "mother", "mom", "mum", "father", "dad", "parent", "sister", "brother", "sibling", "aunt",
+    "uncle", "cousin", "grandmother", "grandfather", "grandparent", "daughter", "son", "wife",
+    "husband", "friend", "bridesmaid",
+)  # fmt: skip
+NO_REASON = "The art director looked at this page."
+
 # Art director
 GOOD_SCORE = 8
 MAX_LOOKS = 3
@@ -216,7 +226,9 @@ Answer only with JSON in this shape:
 {"strong_main_photo": 1, "balance_and_space": 1, "matching_light": 2, "people_visible": 2,
 "reason": "one or two short sentences", "fix": {...}}
 The reason is shown to the couple. Say kindly and clearly what works and what the fix improves, and
-call photos by what they show. Never mention empty or white space, and never mention code."""
+call photos by what they show. You do not know who people are or how they are related, so never
+say mother, sister or friend: say "a woman" or "a guest". Never mention empty or white space, and
+never mention code."""
 
 # Typed changes
 # With this wording, "sacred fire" finds the fire photos. Without it, it did not.

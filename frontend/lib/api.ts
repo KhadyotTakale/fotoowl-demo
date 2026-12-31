@@ -34,6 +34,7 @@ export type AlbumStatus = {
   has_album: boolean;
   progress: string | null;
   credit: Credit | null;
+  outdated: boolean;
 };
 
 export type Credit = {
@@ -95,13 +96,20 @@ export async function runJob(
   job: "review" | "print",
   onProgress: (progress: string | null) => void,
 ): Promise<void> {
-  let status = await api<AlbumStatus>(`/albums/${albumId}/${job}`, {
-    method: "POST",
-  });
+  await api(`/albums/${albumId}/${job}`, { method: "POST" });
+  await follow(albumId, onProgress);
+}
+
+/** Wait for work that is already running, for example after a refresh. */
+export async function follow(
+  albumId: string,
+  onProgress: (progress: string | null) => void,
+): Promise<void> {
+  let status = await api<AlbumStatus>(`/albums/${albumId}/status`);
   while (status.state === "running") {
+    onProgress(status.progress);
     await new Promise((done) => setTimeout(done, 700));
     status = await api<AlbumStatus>(`/albums/${albumId}/status`);
-    onProgress(status.progress);
   }
   if (status.error) throw new Error(status.error);
 }
@@ -128,6 +136,14 @@ export type Album = {
   version: number;
   planned_by: "ai" | "rules";
   pages: AlbumPage[];
+};
+
+/** One of the user's albums on the first screen. */
+export type AlbumCard = {
+  album_id: string;
+  photos: number;
+  pages: number;
+  first_page: AlbumPage | null;
 };
 
 export type Look = {

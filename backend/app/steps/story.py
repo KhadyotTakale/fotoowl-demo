@@ -5,6 +5,7 @@ from statistics import median
 
 from app import config
 from app.ai_client import AiClient, AiUnavailable, BadAnswer
+from app.checks import without_relations
 from app.models import Ceremony, Photo, PlannedPage, StoryPlan
 from app.steps.people import describe_faces
 
@@ -74,12 +75,12 @@ def find_problems(plan: StoryPlan, photos: list[Photo]) -> list[str]:
     return problems
 
 
-def without_guesses(plan: StoryPlan) -> StoryPlan:
+def without_guesses(plan: StoryPlan, known: set[str]) -> StoryPlan:
     """Drop titles that describe a photo, because the LLM never saw one. The page itself stays."""
     pages = [
         page.model_copy(update={"title": ""})
         if any(word in page.title.lower() for word in config.TITLE_WORDS_REFUSED)
-        else page
+        else page.model_copy(update={"title": without_relations(page.title, known)})
         for page in plan.pages
     ]
     return StoryPlan(pages=pages)
@@ -121,7 +122,8 @@ def plan_story(
         except AiUnavailable:
             break
         if not problems:
-            return without_guesses(plan), True
+            known = {name for group in names.values() for name in group}
+            return without_guesses(plan, known), True
         log.warning("The story plan was refused: %s", " ".join(problems))
         again = config.STORY_AGAIN.format(problems="\n".join(f"- {item}" for item in problems))
         asked = f"{question}\n\n{again}"

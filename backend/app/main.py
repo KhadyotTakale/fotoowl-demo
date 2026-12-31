@@ -16,11 +16,12 @@ from pydantic import BaseModel
 from app import config
 from app.ai_client import AiClient, Asker, ask_gemini, ask_groq
 from app.chat import ChatEditor
-from app.checks import BadZip, check_zip
+from app.checks import BadZip, check_zip, explain_no_photos
 from app.database import Database
 from app.models import (
     ActionRequest,
     Album,
+    AlbumCard,
     AlbumCreated,
     AlbumStatus,
     CeremonyChange,
@@ -42,8 +43,6 @@ from app.steps.people import name_person, remove_face
 from app.steps.picture import OpenCamera, open_camera
 from app.steps.printing import find_soft_photos
 from app.storage import Storage
-
-PHOTO_ENDINGS = (".jpg", ".jpeg", ".png")
 
 
 class Health(BaseModel):
@@ -68,12 +67,18 @@ def create_app(
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         # One worker: two albums at once would fight over the Mac's memory.
         app.state.worker = ThreadPoolExecutor(max_workers=1)
+        # The art director mostly waits for the online AI, so nobody else should wait for it.
+        app.state.reviewer = ThreadPoolExecutor(max_workers=1)
         for album_id in database.unfinished_albums():
-            app.state.worker.submit(runner.run, album_id)
+            worker_for(find_album(album_id).step).submit(runner.run, album_id)
         yield
+        app.state.reviewer.shutdown(wait=False, cancel_futures=True)
         app.state.worker.shutdown(wait=False, cancel_futures=True)
 
     app = FastAPI(title="AI Wedding Album Maker", lifespan=lifespan)
+
+    def worker_for(step: str | None) -> ThreadPoolExecutor:
+        return app.state.reviewer if step == REVIEW else app.state.worker
 
     def find_album(album_id: str) -> AlbumStatus:
         status = database.status(album_id)
@@ -86,13 +91,26 @@ def create_app(
         """Tell the frontend that the backend is running."""
         return Health()
 
+    @app.get("/albums")
+    def list_albums() -> list[AlbumCard]:
+        """The user's newest albums, so nobody needs to remember an address."""
+        return database.recent_albums(config.RECENT_ALBUMS)
+
     @app.post("/albums", status_code=202)
     def create_album(file: Annotated[list[UploadFile], File()]) -> AlbumCreated:
         """Takes one ZIP, or the photos themselves."""
         album_id = uuid.uuid4().hex[:12]
-        photos = [item for item in file if (item.filename or "").lower().endswith(PHOTO_ENDINGS)]
+        photos = [
+            item for item in file if (item.filename or "").lower().endswith(config.PHOTO_ENDINGS)
+        ]
+        names = [item.filename or "" for item in file]
+        if not photos and not names[0].lower().endswith(".zip"):
+            raise HTTPException(400, explain_no_photos(names))
         if len(file) > 1 and len(photos) < len(file):
-            raise HTTPException(400, "Choose one ZIP, or only JPG and PNG photos.")
+            others = [name for name in names if not name.lower().endswith(config.PHOTO_ENDINGS)]
+            heic = "HEIC" in explain_no_photos(others)
+            wanted = "Choose one ZIP, or only JPG and PNG photos."
+            raise HTTPException(400, explain_no_photos(others) if heic else wanted)
         if photos:
             named = ((item.filename or "photo.jpg", item.file) for item in photos)
             storage.save_photos_as_upload(album_id, named)
@@ -187,9 +205,11 @@ def create_app(
         if find_album(album_id).state == "running":
             raise HTTPException(409, "This album is still being processed")
         try:
-            return database.change_people(album_id, change)
+            people = database.change_people(album_id, change)
         except KeyError as error:
             raise HTTPException(404, "Person or face not found") from error
+        database.set_outdated(album_id, True)
+        return people
 
     @app.get("/albums/{album_id}/people")
     def list_people(album_id: str) -> list[Person]:
@@ -215,9 +235,11 @@ def create_app(
             "needs_review": False,
         }
         try:
-            return database.update_photo(album_id, photo_id, changes)
+            photo = database.update_photo(album_id, photo_id, changes)
         except KeyError as error:
             raise HTTPException(404, "Photo not found") from error
+        database.set_outdated(album_id, True)
+        return photo
 
     @app.post("/albums/{album_id}/build", status_code=202)
     def build(album_id: str) -> AlbumStatus:
@@ -240,7 +262,7 @@ def create_app(
     def start_job(album_id: str, step: str) -> AlbumStatus:
         finished_album(album_id)
         database.set_state(album_id, "running", step=step)
-        app.state.worker.submit(runner.jobs[step], album_id)
+        worker_for(step).submit(runner.jobs[step], album_id)
         return find_album(album_id)
 
     @app.post("/albums/{album_id}/review", status_code=202)

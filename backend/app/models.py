@@ -82,6 +82,7 @@ class AlbumStatus(BaseModel):
     has_album: bool = False
     progress: str | None = None  # such as "Page 3 of 9", during long work
     credit: Credit | None = None
+    outdated: bool = False  # corrected after the album was made
 
 
 class AlbumCreated(BaseModel):
@@ -119,6 +120,15 @@ class AlbumPage(BaseModel):
     placements: list[Placement]
     text: Box  # room for the title, in inches
     colour: str  # taken from the big photo
+
+
+class AlbumCard(BaseModel):
+    """One of the user's albums on the first screen."""
+
+    album_id: str
+    photos: int
+    pages: int
+    first_page: AlbumPage | None = None  # none while the album is still being made
 
 
 class Album(BaseModel):

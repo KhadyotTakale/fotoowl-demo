@@ -1,5 +1,6 @@
 import { Suspense } from "react";
 import { Disclaimer } from "@/components/disclaimer";
+import { MyAlbums } from "@/components/my-albums";
 import { SampleAlbum } from "@/components/sample-album";
 import { TopBar } from "@/components/top-bar";
 import { Icon, type IconName, look } from "@/components/ui";
@@ -49,6 +50,7 @@ export default function Home() {
             <UploadForm />
           </div>
         </section>
+        <MyAlbums />
         <SampleAlbum />
         <section id="how" className="scroll-mt-28 pb-24">
           <h2 className="text-center text-3xl font-semibold tracking-[-0.02em] md:text-[34px]">

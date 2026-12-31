@@ -69,7 +69,10 @@ How each part works, why it was built this way and where it fails.
 - **Who answers what:** Qwen answers four questions, about what only eyes can judge. Code answers the fifth, whether photos look alike, because it can compare their embeddings.
 - **Where it failed, and the fix:** in the first real run, Qwen said a page had "three close-up photos" when it had two. Its server cuts a picture into pieces and also shows it whole, so photos were counted twice. It also removed an almost identical photo and then gave both versions 6 points, so the worse one stayed. Now code states the facts and scores the likeness.
 - **Where it fails:** the score is the AI's own opinion. It is not proof that a page is better.
-- **Free limits:** Groq allows 100 requests a day for each model and 8,000 tokens a minute. One review of an album needs 8 to 24 requests and takes several minutes.
+- **Free limits:** Groq allows 100 requests and 200,000 tokens a day for this model, and 8,000 tokens a minute. One review of an album needs 8 to 24 requests and takes about 5 minutes. When a limit is reached, Gemini takes over by itself. We saw this happen: it answered in about 3 seconds a page.
+- **No guessed relations:** one real note said "the bride and her mother", which nobody had told it. Now the prompt forbids it, and code drops any sentence with such a word, unless the user used that word as a name.
+- **Its own worker:** the art director mostly waits for the online AI. It runs beside the main worker, so a new upload does not have to wait 5 minutes.
+- **Undo:** its notes belong to the album version it made. If that version is undone, they go away too.
 
 ## Phase 5: Change by typing
 
@@ -128,3 +131,11 @@ The one wrong photo is number 5, a haldi portrait from the side. The app is conf
   - Long work shows which page it is on.
 - **Bug we found by clicking through the app:** Next.js keeps earlier screens in memory. Going back to Photos jumped straight to the album again, because an old "making the album" note was still set.
 - **Where it fails:** the pages are 3 times as wide as they are high, so photos look small on a phone.
+
+## Scenario testing
+
+- **What:** we tried the app like a real user: 20 kinds of uploads, more than 30 backend requests and 9 browser scenarios, with stand-in AI answers.
+- **What held:** no wrong AI answer ever changed the album, and five double clicks made one change.
+- **What we fixed:** a refresh during long work showed an empty page, uploads waited for the art director, the home page did not list your albums, updating the album replaced your page changes without a warning, some errors were hidden or did not help, and a typed change could be lost when the album was rebuilt at the same moment.
+- **How a lost change is prevented:** a change is saved only if the album is still the version it was made from. If not, the app says so and asks you to try again. This is called optimistic locking.
+- **Still open:** no HEIC photos, no way to delete an album, and on a phone the album is small and does not react to a swipe.

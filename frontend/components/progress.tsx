@@ -1,4 +1,5 @@
 import Image from "next/image";
+import Link from "next/link";
 import { Button, Icon, look } from "@/components/ui";
 import { type AlbumStatus, type Photo, photoUrl } from "@/lib/api";
 
@@ -26,23 +27,36 @@ export function Progress({
 }) {
   const done = status.done_steps.length;
   const failed = status.state === "failed";
-  const label = STEPS[status.step ?? "clean"] ?? "Working on your album";
+  const label = status.step
+    ? (STEPS[status.step] ?? "Working on your album")
+    : "Waiting for another album to finish";
+  const badPhotos = failed && status.step === "clean"; // the same files would fail again
   const share = Math.max(6, Math.round((done / NAMES.length) * 100));
 
   return (
     <section className="space-y-8 pt-6">
       <header className="mx-auto max-w-2xl space-y-7 text-center">
         <h1 className="text-4xl font-semibold tracking-[-0.03em] md:text-[54px] md:leading-tight">
-          {failed ? "Something went wrong" : "Making your album"}
+          {badPhotos
+            ? "These photos did not work"
+            : failed
+              ? "Something went wrong"
+              : "Making your album"}
         </h1>
         {failed ? (
           <div className="space-y-6">
             <p role="alert" className="text-lg text-quiet">
               {status.error}
             </p>
-            <Button kind="primary" onClick={onTryAgain}>
-              Try again
-            </Button>
+            {badPhotos ? (
+              <Link href="/" className={look.primary}>
+                Choose other photos
+              </Link>
+            ) : (
+              <Button kind="primary" onClick={onTryAgain}>
+                Try again
+              </Button>
+            )}
           </div>
         ) : (
           <div className={`${look.card} flex items-center gap-4 p-5 text-left`}>

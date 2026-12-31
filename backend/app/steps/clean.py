@@ -24,6 +24,10 @@ class BadPhoto(ValueError):
     pass
 
 
+class NoPhotos(ValueError):
+    """Nothing in the upload can be used. The message is shown to the user."""
+
+
 def read_time(image: Image.Image) -> datetime | None:
     text = image.getexif().get_ifd(EXIF_IFD).get(DATE_TIME_ORIGINAL)
     try:
@@ -100,5 +104,5 @@ def clean_photos(album_id: str, storage: Storage) -> tuple[list[Photo], list[Ski
                 )
             )
     if not photos:
-        raise ValueError("No usable photos in the ZIP")
+        raise NoPhotos("None of these photos could be opened. They may be broken.")
     return photos, skipped

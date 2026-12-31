@@ -6,6 +6,7 @@ import { type FormEvent, useEffect, useState } from "react";
 import { Button, Icon, Problem, look } from "@/components/ui";
 import { UpdateBar } from "@/components/update-bar";
 import {
+  type AlbumStatus,
   type FaceRef,
   type Person,
   api,
@@ -26,6 +27,9 @@ export function People({ albumId }: { albumId: string }) {
     api<Person[]>(`/albums/${albumId}/people`)
       .then(setPeople)
       .catch((error) => setProblem(messageOf(error)));
+    api<AlbumStatus>(`/albums/${albumId}/status`)
+      .then((status) => setChanged(status.outdated))
+      .catch(() => null);
   }, [albumId]);
 
   async function change(path: string, init: RequestInit) {
@@ -67,7 +71,7 @@ export function People({ albumId }: { albumId: string }) {
           Nobody was found in more than one photo.
         </p>
       )}
-      <ul className="grid gap-5 lg:grid-cols-2">
+      <ul className="grid grid-cols-1 gap-5 lg:grid-cols-2">
         {people?.map((person) => (
           <Group
             key={`${person.id}-${person.name}`}
@@ -85,7 +89,7 @@ export function People({ albumId }: { albumId: string }) {
           />
         ))}
       </ul>
-      {changed && <UpdateBar text="Saved." onUpdate={update} />}
+      {changed && <UpdateBar albumId={albumId} text="Saved." onUpdate={update} />}
     </div>
   );
 }
