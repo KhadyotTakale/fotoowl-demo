@@ -5,12 +5,21 @@ description = "Backend of the AI Wedding Album Maker"
 requires-python = ">=3.12,<3.13"
 dependencies = [
     "fastapi>=0.170.8",
+    "google-genai>=3.12.0",
+    "groq>=1.7.0",
+    "numpy>=2.6.0",
+    "open-clip-torch>=4.3.0",
+    "opencv-python-headless>=5.1.0.95",
+    "pillow>=13.0.0",
+    "pydantic-settings>=2.16.4",
+    "python-multipart>=0.0.37",
+    "torch>=2.16.0",
     "uvicorn[standard]>=0.58.0",
 ]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-pythonpath = ["."]
+pythonpath = [".", "../scripts"]
 
 [tool.ruff]
 line-length = 100
@@ -24,3 +33,13 @@ dev = [
     "pytest>=9.2.0",
     "ruff>=0.17.8",
 ]
+
+# On Linux (GitHub checks) use the small CPU build of PyTorch.
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true
+
+[tool.uv.sources]
+torch = [{ index = "pytorch-cpu", marker = "sys_platform == 'linux'" }]
+torchvision = [{ index = "pytorch-cpu", marker = "sys_platform == 'linux'" }]

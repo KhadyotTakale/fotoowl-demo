@@ -13,6 +13,7 @@ Backend, in one terminal:
 ```bash
 cd backend
 uv sync
+uv run python ../scripts/download_models.py  # once, about 650 MB
 uv run uvicorn app.main:app --reload
 ```
 
@@ -29,7 +30,7 @@ Open http://localhost:3000. The page should say "Backend connected".
 ## Check the code
 
 ```bash
-cd backend && uv run ruff check . && uv run ruff format --check . && uv run pytest
+cd backend && uv run ruff check . ../scripts && uv run ruff format --check . ../scripts && uv run pytest
 cd frontend && npm run lint && npm run build
 ```
 

@@ -1,0 +1,97 @@
+"""The only code that reads and writes photo files."""
+
+import os
+import re
+import shutil
+from io import BytesIO
+from pathlib import Path
+from typing import BinaryIO
+
+import numpy as np
+from PIL import Image
+
+from app import config
+
+SAFE_ID = re.compile(r"[a-z0-9]{1,40}")
+SUFFIXES = {".jpg", ".png"}
+
+
+class Storage:
+    """Keeps each album in its own folder. Originals are written once and never changed."""
+
+    def __init__(self, root: Path | None = None) -> None:
+        self.root = (root or config.settings.data_dir) / "albums"
+
+    def _path(self, album_id: str, *parts: str) -> Path:
+        if not SAFE_ID.fullmatch(album_id):
+            raise ValueError("Bad album ID")
+        path = self.root.joinpath(album_id, *parts)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        return path
+
+    def save_upload(self, album_id: str, file: BinaryIO) -> None:
+        with self.upload_path(album_id).open("wb") as target:
+            shutil.copyfileobj(file, target)
+
+    def upload_path(self, album_id: str) -> Path:
+        return self._path(album_id, "upload.zip")
+
+    def save_original(self, album_id: str, photo_id: int, suffix: str, data: bytes) -> None:
+        if suffix not in SUFFIXES:
+            raise ValueError("Only JPG and PNG photos can be saved")
+        path = self._path(album_id, "originals", f"{photo_id}{suffix}")
+        temporary = path.with_name(path.name + ".tmp")
+        temporary.write_bytes(data)
+        try:
+            os.link(temporary, path)  # fails if the original is already there
+        except FileExistsError:
+            if path.read_bytes() != data:
+                raise
+        finally:
+            temporary.unlink()
+
+    def original_path(self, album_id: str, photo_id: int) -> Path:
+        for suffix in sorted(SUFFIXES):
+            path = self._path(album_id, "originals", f"{photo_id}{suffix}")
+            if path.exists():
+                return path
+        raise FileNotFoundError(f"No original for photo {photo_id}")
+
+    def read_original(self, album_id: str, photo_id: int) -> Image.Image:
+        return self._read(self.original_path(album_id, photo_id))
+
+    def save_small(self, album_id: str, photo_id: int, image: Image.Image) -> None:
+        buffer = BytesIO()
+        image.convert("RGB").save(buffer, "JPEG", quality=config.SMALL_QUALITY)
+        self._replace(self.small_path(album_id, photo_id), buffer.getvalue())
+
+    def small_path(self, album_id: str, photo_id: int) -> Path:
+        return self._path(album_id, "small", f"{photo_id}.jpg")
+
+    def read_small(self, album_id: str, photo_id: int) -> Image.Image:
+        return self._read(self.small_path(album_id, photo_id))
+
+    def save_embeddings(self, album_id: str, ids: list[int], vectors: np.ndarray) -> None:
+        buffer = BytesIO()
+        np.savez(buffer, ids=np.array(ids, dtype=np.int64), vectors=vectors)
+        self._replace(self._path(album_id, "embeddings.npz"), buffer.getvalue())
+
+    def read_embeddings(self, album_id: str) -> tuple[list[int], np.ndarray] | None:
+        path = self._path(album_id, "embeddings.npz")
+        if not path.exists():
+            return None
+        with np.load(path, allow_pickle=False) as saved:
+            return [int(i) for i in saved["ids"]], saved["vectors"]
+
+    @staticmethod
+    def _read(path: Path) -> Image.Image:
+        with Image.open(path) as image:
+            image.load()
+            return image
+
+    @staticmethod
+    def _replace(path: Path, data: bytes) -> None:
+        """Write to a temporary file first, so a crash never leaves half a file."""
+        temporary = path.with_name(path.name + ".tmp")
+        temporary.write_bytes(data)
+        temporary.replace(path)

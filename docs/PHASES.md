@@ -38,11 +38,11 @@ Each phase solves one part of the problem and ends with something that works. Do
 **Tasks**
 - [x] 0.1 Create the folders from `docs/ARCHITECTURE.md`, `.gitignore` and `.env.example`. *Check: `git status` shows no photos, keys or model files.*
 - [x] 0.2 Start FastAPI and Next.js. *Check: the web page shows "Backend connected".*
-- [ ] 0.3 Create the config file for models, prompts and thresholds, and the storage module. *Check: a test saves a small image and reads it back.*
-- [ ] 0.4 Download the YuNet and SFace files with a script. *Check: a test photo gives at least one face.*
+- [x] 0.3 Create the config file for models, prompts and thresholds, and the storage module. *Check: a test saves a small image and reads it back.*
+- [x] 0.4 Download the YuNet and SFace files with a script. *Check: a test photo gives at least one face.*
 - [ ] 0.5 Write the AI check script. *Check: it passes for OpenCLIP, YuNet, SFace, GPT-OSS and Qwen, and prints the current free limits if they can be read.*
 - [ ] 0.6 Write the script that puts times into the demo photos from `docs/demo_photos.csv`. *Check: a photo shows the right time, and a blank time stays blank.*
-- [ ] 0.7 Fill in the commands section of `CLAUDE.md`. *Check: following it from the start works.*
+- [x] 0.7 Fill in the commands section of `CLAUDE.md`. *Check: following it from the start works.*
 
 ---
 
@@ -59,8 +59,8 @@ Each phase solves one part of the problem and ends with something that works. Do
 | Many photos are almost the same | Similar numbers and close in time | Code |
 
 **Tasks**
-- [ ] 1.1 Upload, request checks and cleaning. *Check: a ZIP with one PDF inside keeps the photos and reports the PDF as skipped.*
-- [ ] 1.2 Pipeline runner with progress and saved results. *Check: stop the app halfway, restart, and it continues from the last finished step.*
+- [x] 1.1 Upload, request checks and cleaning. *Check: a ZIP with one PDF inside keeps the photos and reports the PDF as skipped.*
+- [x] 1.2 Pipeline runner with progress and saved results. *Check: stop the app halfway, restart, and it continues from the last finished step.*
 - [ ] 1.3 Embeddings. *Check (to be updated, old photo numbers): photos 1 and 2 score higher with each other than with photo 34. A second run does not calculate them again.*
 - [ ] 1.4 Ceremony detection without the time rule. *Check: show the top two scores for every demo photo.*
 - [ ] 1.5 Time rule for unsure photos. *Check (to be updated, old photo numbers): if photo 5 is unsure, it becomes haldi, and its source says `time`.*

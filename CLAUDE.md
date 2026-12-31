@@ -45,4 +45,16 @@ Read `docs/PHASES.md` at the start of every session to see which phase is active
 
 ## Commands
 
-Fill this in during phase 0: how to start the backend, start the frontend, run tests and process a sample album.
+Run these from the project folder.
+
+| Work | Command |
+|---|---|
+| Install | `(cd backend && uv sync)` and `(cd frontend && npm ci)` |
+| Add keys | `cp .env.example .env`, then fill it in |
+| Download the models (about 650 MB) | `uv run --project backend python scripts/download_models.py` |
+| Check every AI model | `uv run --project backend python scripts/check_ai.py photo_with_a_face.jpg` |
+| Start the backend | `cd backend && uv run uvicorn app.main:app --reload` |
+| Start the frontend | `cd frontend && npm run dev`, then open http://localhost:3000 |
+| Put times into the demo photos | `uv run --project backend python scripts/write_photo_times.py` |
+| Test the backend | `cd backend && uv run ruff check . ../scripts && uv run ruff format --check . ../scripts && uv run pytest` |
+| Test the frontend | `cd frontend && npm run lint && npm run build` |

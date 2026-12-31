@@ -70,6 +70,7 @@ backend/
 frontend/              Next.js: upload, results, people, album, chat, page templates
 scripts/               download models, check AI, write photo times
 data/                  photos and results, not in Git
+models/                downloaded AI models, not in Git
 docs/
 ```
 
@@ -265,7 +266,9 @@ SQLite stores where each photo is, not the photo itself. We use no paid cloud st
 | `POST /albums` | Upload a ZIP. Answers at once with an ID and works in the background |
 | `GET /albums/{id}/status` | Current step and any problem |
 | `GET /albums/{id}/photos` | Photos with their details |
-| `PATCH /photos/{id}` | Correct the ceremony |
+| `GET /albums/{id}/photos/{photo_id}/image` | Small copy of one photo |
+| `PATCH /albums/{id}/photos/{photo_id}` | Correct the ceremony |
+| `POST /albums/{id}/rerun` | Try a failed album again, or repeat the work from one step |
 | `GET /albums/{id}/people`, `PATCH /people/{id}` | See and name people |
 | `POST /albums/{id}/build` | Plan and lay out the album |
 | `POST /albums/{id}/review` | Run the art director |

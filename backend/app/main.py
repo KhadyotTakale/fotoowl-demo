@@ -1,18 +1,117 @@
 """API endpoints."""
 
-from typing import Literal
+import shutil
+import uuid
+from collections.abc import AsyncIterator, Callable
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import asynccontextmanager
+from pathlib import Path
+from typing import Annotated, Literal
 
-from fastapi import FastAPI
+from fastapi import FastAPI, File, HTTPException, UploadFile
+from fastapi.responses import FileResponse
 from pydantic import BaseModel
 
-app = FastAPI(title="AI Wedding Album Maker")
+from app import config
+from app.checks import BadZip, check_zip
+from app.database import Database
+from app.models import AlbumCreated, AlbumStatus, CeremonyChange, Photo
+from app.runner import Runner
+from app.steps.embed import Embedder, load_clip
+from app.storage import Storage
 
 
 class Health(BaseModel):
     status: Literal["ok"] = "ok"
 
 
-@app.get("/health")
-def health() -> Health:
-    """Tell the frontend that the backend is running."""
-    return Health()
+def create_app(
+    data_dir: Path | None = None, load_embedder: Callable[[], Embedder] = load_clip
+) -> FastAPI:
+    data_dir = data_dir or config.settings.data_dir
+    database = Database(data_dir / "app.db")
+    storage = Storage(data_dir)
+    runner = Runner(database, storage, load_embedder)
+
+    @asynccontextmanager
+    async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+        # One worker: two albums at once would fight over the Mac's memory.
+        app.state.worker = ThreadPoolExecutor(max_workers=1)
+        for album_id in database.unfinished_albums():
+            app.state.worker.submit(runner.run, album_id)
+        yield
+        app.state.worker.shutdown(wait=False, cancel_futures=True)
+
+    app = FastAPI(title="AI Wedding Album Maker", lifespan=lifespan)
+
+    def find_album(album_id: str) -> AlbumStatus:
+        status = database.status(album_id)
+        if status is None:
+            raise HTTPException(404, "Album not found")
+        return status
+
+    @app.get("/health")
+    def health() -> Health:
+        """Tell the frontend that the backend is running."""
+        return Health()
+
+    @app.post("/albums", status_code=202)
+    def create_album(file: Annotated[UploadFile, File()]) -> AlbumCreated:
+        album_id = uuid.uuid4().hex[:12]
+        storage.save_upload(album_id, file.file)
+        try:
+            check_zip(storage.upload_path(album_id))
+        except BadZip as problem:
+            shutil.rmtree(storage.upload_path(album_id).parent)
+            raise HTTPException(400, str(problem)) from problem
+        database.create_album(album_id)
+        app.state.worker.submit(runner.run, album_id)
+        return AlbumCreated(album_id=album_id)
+
+    @app.get("/albums/{album_id}/status")
+    def album_status(album_id: str) -> AlbumStatus:
+        return find_album(album_id)
+
+    @app.post("/albums/{album_id}/rerun", status_code=202)
+    def rerun(album_id: str, from_step: str | None = None) -> AlbumStatus:
+        """Try a failed album again, or repeat the work from one step."""
+        status = find_album(album_id)
+        if status.state == "running":
+            raise HTTPException(409, "This album is still being processed")
+        step = from_step or status.step or next(reversed(runner.steps))
+        if step not in runner.steps:
+            raise HTTPException(422, f"Unknown step. Choose from: {', '.join(runner.steps)}")
+        runner.restart_from(album_id, step)
+        app.state.worker.submit(runner.run, album_id)
+        return find_album(album_id)
+
+    @app.get("/albums/{album_id}/photos")
+    def list_photos(album_id: str) -> list[Photo]:
+        find_album(album_id)
+        return database.photos(album_id)
+
+    @app.get("/albums/{album_id}/photos/{photo_id}/image")
+    def photo_image(album_id: str, photo_id: int) -> FileResponse:
+        find_album(album_id)
+        path = storage.small_path(album_id, photo_id)
+        if not path.exists():
+            raise HTTPException(404, "Photo not found")
+        return FileResponse(path, media_type="image/jpeg")
+
+    @app.patch("/albums/{album_id}/photos/{photo_id}")
+    def correct_ceremony(album_id: str, photo_id: int, change: CeremonyChange) -> Photo:
+        find_album(album_id)
+        changes = {
+            "ceremony": change.ceremony,
+            "ceremony_source": "user",
+            "needs_review": False,
+        }
+        try:
+            return database.update_photo(album_id, photo_id, changes)
+        except KeyError as error:
+            raise HTTPException(404, "Photo not found") from error
+
+    return app
+
+
+app = create_app()
