@@ -1,0 +1,69 @@
+export const CEREMONIES = [
+  "haldi",
+  "mehndi",
+  "shaadi",
+  "reception",
+  "bidaai",
+  "other",
+] as const;
+
+export type Ceremony = (typeof CEREMONIES)[number];
+
+export type Photo = {
+  id: number;
+  file_name: string;
+  taken_at: string | null;
+  width: number;
+  height: number;
+  ceremony: Ceremony | null;
+  ceremony_score: number | null;
+  ceremony_source: "clip" | "trained" | "time" | "user" | null;
+  ceremony_scores: Partial<Record<Ceremony, number>>;
+  needs_review: boolean;
+  repeat_group: number | null;
+  is_spare: boolean;
+};
+
+export type AlbumStatus = {
+  album_id: string;
+  state: "running" | "ready" | "failed";
+  step: string | null;
+  done_steps: string[];
+  error: string | null;
+  skipped: { file_name: string; reason: string }[];
+};
+
+/** Call the backend. Throws an Error with a message that can be shown to the user. */
+export async function api<T>(path: string, init?: RequestInit): Promise<T> {
+  let response: Response;
+  try {
+    response = await fetch(`/api${path}`, init);
+  } catch {
+    throw new Error("The app cannot be reached. Is it running?");
+  }
+  if (!response.ok) {
+    const body = await response.json().catch(() => null);
+    throw new Error(
+      typeof body?.detail === "string"
+        ? body.detail
+        : "The backend is not answering. Start it and try again.",
+    );
+  }
+  return response.json();
+}
+
+export function sendJson(method: string, body: unknown): RequestInit {
+  return {
+    method,
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  };
+}
+
+export function photoUrl(albumId: string, photoId: number): string {
+  return `/api/albums/${albumId}/photos/${photoId}/image`;
+}
+
+export function messageOf(error: unknown): string {
+  return error instanceof Error ? error.message : "Something went wrong.";
+}

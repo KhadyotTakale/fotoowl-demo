@@ -39,8 +39,9 @@ def test_turns_photos_upright_and_shrinks_them(tmp_path: Path) -> None:
     exif[0x0112] = 6  # the camera was held sideways
     buffer = BytesIO()
     image.save(buffer, "JPEG", exif=exif)
-    clean(tmp_path, {"1.jpg": buffer.getvalue()})
+    photos, _ = clean(tmp_path, {"1.jpg": buffer.getvalue()})
 
+    assert (photos[0].width, photos[0].height) == (512, 1024)
     assert Storage(tmp_path).read_small("a1", 1).size == (512, 1024)
     assert Storage(tmp_path).original_path("a1", 1).read_bytes() == buffer.getvalue()
 

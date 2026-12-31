@@ -2,7 +2,7 @@
 
 Each phase solves one part of the problem and ends with something that works. Do them in order, one at a time.
 
-**Active phase: 0**
+**Active phase: 1**
 
 | Phase | Problem it solves | Status |
 |---|---|---|
@@ -65,7 +65,7 @@ Each phase solves one part of the problem and ends with something that works. Do
 - [ ] 1.4 Ceremony detection without the time rule. *Check: show the top two scores for every demo photo.*
 - [ ] 1.5 Time rule for unsure photos. *Check (to be updated, old photo numbers): if photo 5 is unsure, it becomes haldi, and its source says `time`.*
 - [ ] 1.6 Repeats. *Check (to be updated, old photo numbers): photos 1 and 2 are repeats. Photos 3 and 10 are both kept.*
-- [ ] 1.7 Results screen: photos grouped by ceremony, unsure ones marked, spares shown under the kept photo, and a way to correct the ceremony. *Check: a correction stays after a re-run.*
+- [x] 1.7 Results screen: photos grouped by ceremony, unsure ones marked, spares shown under the kept photo, and a way to correct the ceremony. *Check: a correction stays after a re-run.*
 - [ ] 1.8 Compare with `docs/demo_photos.csv` and print what was wrong. *Check: the thresholds are chosen from these results and my first 6 phone photos, and written in the config.*
 
 **Tests:** missing time, unsure photo with and without a confident neighbour, similar but far apart in time, close in time but different, three repeats in a row, bad ZIP.

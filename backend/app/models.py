@@ -24,6 +24,8 @@ class Photo(BaseModel):
     id: int
     file_name: str
     taken_at: datetime | None = None
+    width: int = 0  # of the small upright copy
+    height: int = 0
     ceremony: Ceremony | None = None
     ceremony_score: float | None = None
     ceremony_source: CeremonySource | None = None

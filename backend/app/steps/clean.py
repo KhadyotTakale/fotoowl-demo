@@ -78,6 +78,8 @@ def clean_photos(album_id: str, storage: Storage) -> tuple[list[Photo], list[Ski
                     id=photo_id,
                     file_name=file_name,
                     taken_at=taken_at,
+                    width=small.width,
+                    height=small.height,
                     sharpness=measure_sharpness(small),
                 )
             )
