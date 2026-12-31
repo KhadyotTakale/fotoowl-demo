@@ -6,6 +6,7 @@ const STEPS = [
   ["ceremony", "Finding the ceremony"],
   ["repeats", "Setting repeats aside"],
   ["faces", "Finding faces, so none is cut"],
+  ["people", "Grouping the faces by person"],
   ["build", "Planning and laying out the album"],
 ];
 

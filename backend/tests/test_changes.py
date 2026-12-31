@@ -148,7 +148,7 @@ def test_a_search_with_no_match_changes_nothing(
     monkeypatch.setattr(config, "MIN_SEARCH_SIMILARITY", 2)
     monkeypatch.setattr(FakeEmbedder, "texts", lambda self, texts: [[1, 0, 0, 0, 0, 0]])
     ai.next_answers = [{**ADD, "search": "a dog"}]
-    assert say(client, album_id)["reply"] == "I found no photo that fits those words."
+    assert say(client, album_id)["reply"] == "I found no photo that fits."
 
 
 GOOD = dict.fromkeys(

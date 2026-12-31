@@ -9,6 +9,7 @@ from helpers import FakeEmbedder, jpg, no_ai, zip_of
 
 from app.main import create_app as real_app
 from app.models import Box
+from app.steps.faces import FoundFace
 
 FILES = {
     "1.jpg": jpg("haldi", "2026:02:10 10:40:00"),
@@ -19,7 +20,7 @@ FILES = {
 
 
 def create_app(folder: Path, load_embedder: Callable) -> FastAPI:
-    face = Box(x=0.4, y=0.3, w=0.2, h=0.3)
+    face = FoundFace(Box(x=0.4, y=0.3, w=0.2, h=0.3))
     return real_app(folder, load_embedder, lambda image: [face], (no_ai, no_ai))
 
 

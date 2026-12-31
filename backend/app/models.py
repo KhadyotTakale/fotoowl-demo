@@ -5,7 +5,9 @@ from datetime import datetime
 from enum import StrEnum
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
+
+from app import config
 
 
 class Ceremony(StrEnum):
@@ -116,6 +118,7 @@ class AddPhotos(BaseModel):
     action: Literal["add_photos"]
     page: int
     search: str = ""
+    people: list[str] = Field(default_factory=list)
     ceremony: Ceremony | None = None
     count: int = Field(default=1, ge=1, le=3)
 
@@ -131,6 +134,7 @@ class SwapPhoto(BaseModel):
     page: int
     photo_id: int
     search: str = ""
+    people: list[str] = Field(default_factory=list)
     new_photo_id: int | None = None
 
 
@@ -139,6 +143,7 @@ class SetHero(BaseModel):
     page: int
     photo_id: int | None = None
     search: str = ""
+    people: list[str] = Field(default_factory=list)
 
 
 class MakeBigger(BaseModel):
@@ -216,3 +221,26 @@ class SoftPhoto(BaseModel):
     page: int
     photo_id: int
     dots_per_inch: int
+
+
+class FaceRef(BaseModel):
+    """One face: which photo, and its place in that photo's list of faces."""
+
+    photo_id: int
+    face: int
+
+
+class Person(BaseModel):
+    id: int
+    name: str = ""  # empty until the user names the group
+    faces: list[FaceRef]
+
+
+class NewName(BaseModel):
+    name: Annotated[str, Field(max_length=config.MAX_NAME_LENGTH)]
+
+    @field_validator("name")
+    @classmethod
+    def one_line(cls, name: str) -> str:
+        """Names go into the text for the LLM, so they must stay on one line."""
+        return " ".join(name.split())

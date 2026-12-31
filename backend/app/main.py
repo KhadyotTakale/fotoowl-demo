@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Annotated, Literal
 
 from fastapi import FastAPI, File, HTTPException, UploadFile
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel
 
 from app import config
@@ -24,13 +24,17 @@ from app.models import (
     CeremonyChange,
     ChatAnswer,
     ChatMessage,
+    FaceRef,
     Look,
+    NewName,
+    Person,
     Photo,
     SoftPhoto,
 )
 from app.runner import BUILD, PRINT, REVIEW, Runner
 from app.steps.embed import Embedder, load_clip
-from app.steps.faces import FaceFinder, find_faces
+from app.steps.faces import FaceFinder, crop_face, find_faces
+from app.steps.people import name_person, remove_face
 from app.steps.picture import OpenCamera, open_camera
 from app.steps.printing import find_soft_photos
 from app.storage import Storage
@@ -129,6 +133,40 @@ def create_app(
             return FileResponse(storage.original_path(album_id, photo_id))
         except FileNotFoundError as error:
             raise HTTPException(404, "Photo not found") from error
+
+    @app.get("/albums/{album_id}/photos/{photo_id}/faces/{face}")
+    def face_image(album_id: str, photo_id: int, face: int) -> Response:
+        find_album(album_id)
+        photo = next((item for item in database.photos(album_id) if item.id == photo_id), None)
+        if photo is None or not 0 <= face < len(photo.faces):
+            raise HTTPException(404, "Face not found")
+        picture = crop_face(storage.read_small(album_id, photo_id), photo.faces[face])
+        return Response(picture, media_type="image/jpeg")
+
+    def change_people(
+        album_id: str, change: Callable[[list[Person]], list[Person]]
+    ) -> list[Person]:
+        if find_album(album_id).state == "running":
+            raise HTTPException(409, "This album is still being processed")
+        try:
+            return database.change_people(album_id, change)
+        except KeyError as error:
+            raise HTTPException(404, "Person or face not found") from error
+
+    @app.get("/albums/{album_id}/people")
+    def list_people(album_id: str) -> list[Person]:
+        find_album(album_id)
+        return database.people(album_id)
+
+    @app.patch("/albums/{album_id}/people/{person_id}")
+    def name_group(album_id: str, person_id: int, change: NewName) -> list[Person]:
+        """Name a group. Giving two groups the same name joins them."""
+        return change_people(album_id, lambda old: name_person(old, person_id, change.name))
+
+    @app.delete("/albums/{album_id}/people/{person_id}/faces/{photo_id}/{face}")
+    def remove_wrong_face(album_id: str, person_id: int, photo_id: int, face: int) -> list[Person]:
+        wrong = FaceRef(photo_id=photo_id, face=face)
+        return change_people(album_id, lambda old: remove_face(old, person_id, wrong))
 
     @app.patch("/albums/{album_id}/photos/{photo_id}")
     def correct_ceremony(album_id: str, photo_id: int, change: CeremonyChange) -> Photo:

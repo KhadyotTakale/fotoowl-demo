@@ -12,8 +12,9 @@ A couple gets hundreds of wedding photos and never makes the album. This app tak
 flowchart TD
     A[ZIP of chosen photos] --> B[Clean copies and photo times]
     B --> C[OpenCLIP: ceremony and repeats]
-    C --> D[YuNet: faces]
-    D --> E[LLM plans the story, from text only]
+    C --> D[YuNet and SFace: faces, grouped by person]
+    D --> P[The user names the people]
+    P --> E[LLM plans the story, from text only]
     E --> F{Code checks the plan}
     F --> G[Layout engine: no face is cut or on the fold]
     G --> H[Album]
@@ -29,7 +30,7 @@ flowchart TD
 |---|---|
 | Screens | Next.js, TypeScript, Tailwind CSS |
 | Backend | FastAPI, Pydantic, SQLite |
-| On the laptop | OpenCLIP, YuNet, OpenCV |
+| On the laptop | OpenCLIP, YuNet, SFace, DBSCAN |
 | Online, free plans | GPT-OSS 120B and Qwen on Groq, Gemini as backup |
 | Art director loop | LangGraph |
 
@@ -71,6 +72,7 @@ On the 41 demo photos. **These photos were also used to choose the settings, so 
 |---|---|
 | Correct ceremony, with the time rule | 40 of 41 |
 | Repeat pairs found | 12 of 15, with no wrong pairs |
+| Faces of the bride in one group | 36 of 37 that were large enough to compare |
 
 `scripts/compare_demo.py` prints these numbers.
 
@@ -80,7 +82,7 @@ On the 41 demo photos. **These photos were also used to choose the settings, so 
 - Very similar photos are missed when they fall just under the limit, so two can land on one page.
 - Only faces that YuNet finds are protected from being cut.
 - The art director's score is an AI's opinion, not proof that a page is better.
-- The app does not know who is who, so "add a photo of her brother" is refused.
+- The app knows only the people the user named, and a person seen in just one photo cannot be named.
 
 ## Check the code
 

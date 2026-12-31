@@ -1,6 +1,7 @@
 "use client";
 
 import Image from "next/image";
+import Link from "next/link";
 import { useState } from "react";
 import {
   type AlbumStatus,
@@ -55,13 +56,21 @@ export function Results({
             </ul>
           </details>
         )}
-        <button
-          type="button"
-          onClick={onMakeAlbum}
-          className="mt-3 cursor-pointer bg-ink px-6 py-3 text-paper"
-        >
-          Make the album
-        </button>
+        <div className="flex items-center gap-4 pt-3">
+          <button
+            type="button"
+            onClick={onMakeAlbum}
+            className="cursor-pointer bg-ink px-6 py-3 text-paper"
+          >
+            Make the album
+          </button>
+          <Link
+            href={`/albums/${albumId}/people`}
+            className="border border-line px-6 py-3"
+          >
+            Name the people
+          </Link>
+        </div>
       </header>
       {CEREMONIES.map((ceremony) => {
         const group = kept.filter((photo) => photo.ceremony === ceremony);

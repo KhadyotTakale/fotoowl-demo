@@ -8,13 +8,14 @@ import numpy as np
 
 from app.ai_client import AiClient
 from app.database import Database
-from app.models import Album, Look, Photo
+from app.models import Album, FaceRef, Look, Photo
 from app.steps.art_director import improve_page
 from app.steps.ceremony import decide_ceremonies, score_ceremonies
 from app.steps.clean import clean_photos
 from app.steps.embed import Embedder
 from app.steps.faces import FaceFinder
 from app.steps.layout import make_page
+from app.steps.people import group_faces, names_in_photos, still_fits
 from app.steps.picture import OpenCamera
 from app.steps.printing import for_print
 from app.steps.repeats import find_repeats
@@ -58,6 +59,7 @@ class Runner:
             "ceremony": self._ceremony,
             "repeats": self._repeats,
             "faces": self._faces,
+            "people": self._people,
         }
         self.jobs: dict[str, Callable[[str], None]] = {
             BUILD: self.build,
@@ -160,7 +162,8 @@ class Runner:
     def _make_album(self, album_id: str) -> Album:
         photos = self.database.photos(album_id)
         by_id = {photo.id: photo for photo in photos}
-        plan, by_ai = plan_story(photos, self.ai)
+        names = names_in_photos(self.database.people(album_id))
+        plan, by_ai = plan_story(photos, self.ai, names)
         pages, last_template = [], None
         for number, planned in enumerate(plan.pages, start=1):
             chosen = [by_id[photo_id] for photo_id in planned.photos]
@@ -209,9 +212,26 @@ class Runner:
         self._save(album_id, find_repeats(photos, vectors), REPEAT_FIELDS)
 
     def _faces(self, album_id: str) -> None:
+        refs: list[FaceRef] = []
+        numbers: list[np.ndarray] = []
         for photo in self.database.photos(album_id):
             faces = self.find_faces(self.storage.read_small(album_id, photo.id))
-            self.database.update_photo(album_id, photo.id, {"faces": faces})
+            boxes = [face.box for face in faces]
+            self.database.update_photo(album_id, photo.id, {"faces": boxes})
+            for place, face in enumerate(faces):
+                if face.numbers is not None:
+                    refs.append(FaceRef(photo_id=photo.id, face=place))
+                    numbers.append(face.numbers)
+        self.storage.save_face_numbers(album_id, refs, np.array(numbers))
+
+    def _people(self, album_id: str) -> None:
+        saved = self.storage.read_face_numbers(album_id)
+        if saved is None:
+            raise RuntimeError("The faces do not have numbers yet")
+        refs, numbers = saved
+        self.database.change_people(
+            album_id, lambda old: old if still_fits(old, refs) else group_faces(refs, numbers)
+        )
 
     def _photos_and_vectors(self, album_id: str) -> tuple[list[Photo], np.ndarray]:
         photos = self.database.photos(album_id)

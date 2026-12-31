@@ -2,7 +2,7 @@
 
 Each phase solves one part of the problem and ends with something that works. Do them in order, one at a time.
 
-**Active phases: 2, 4 and 5.** The code is written. Unticked tasks still need a check with the real online AIs.
+**Active phases: 2, 4 and 5.** The code is written, and phase 3 is done. Unticked tasks still need a check with the real online AIs.
 
 | Phase | Problem it solves | Status |
 |---|---|---|
@@ -109,10 +109,10 @@ Each phase solves one part of the problem and ends with something that works. Do
 | Groups can be wrong | Merge groups or remove a face | You |
 
 **Tasks**
-- [ ] 3.1 Face numbers with SFace. *Check: two photos of the bride score higher than the bride and her mother.*
-- [ ] 3.2 Group faces with DBSCAN. *Check: show every group, and list any that mix two people.*
-- [ ] 3.3 People screen: name, merge and remove. *Check: naming one group "mother" adds her to all its photos.*
-- [ ] 3.4 Use names in the story plan. *Check: the text sent to the LLM contains names.*
+- [x] 3.1 Face numbers with SFace. *Check: photos of the bride score higher with each other than with other people.*
+- [x] 3.2 Group faces with DBSCAN. *Check: show every group, and list any that mix two people.*
+- [x] 3.3 People screen: name, merge and remove. *Check: naming one group "mother" adds her to all its photos.*
+- [x] 3.4 Use names in the story plan. *Check: the text sent to the LLM contains names.*
 
 **Tests:** face that matches nobody, merge keeps all photos, names stay after a re-run.
 
@@ -156,7 +156,7 @@ Each phase solves one part of the problem and ends with something that works. Do
 
 **Tasks**
 - [x] 5.1 Search by meaning. *Check: "sacred fire" returns photo 33 or 34 near the top.*
-- [ ] 5.2 Message to action. *Check: 10 sample messages give the right action, including one in Marathi.*
+- [ ] 5.2 Message to action. *Check: 10 sample messages give the right action, including one in Marathi. Run `scripts/check_messages.py`.*
 - [ ] 5.3 Chat box that updates only the changed page. *Check: "Add a photo of the sacred fire" works.*
 - [x] 5.4 Request IDs, versions and undo. *Check: the same request sent twice makes one change, and undo brings the old page back.*
 

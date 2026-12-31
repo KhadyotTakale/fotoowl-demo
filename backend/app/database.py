@@ -2,11 +2,11 @@
 
 import json
 import sqlite3
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from pathlib import Path
 
-from app.models import Album, AlbumStatus, ChatAnswer, Look, Photo, SkippedFile
+from app.models import Album, AlbumStatus, ChatAnswer, Look, Person, Photo, SkippedFile
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS albums (
@@ -23,6 +23,12 @@ CREATE TABLE IF NOT EXISTS done_steps (
     PRIMARY KEY (album_id, step)
 );
 CREATE TABLE IF NOT EXISTS photos (
+    album_id TEXT NOT NULL REFERENCES albums(id),
+    id INTEGER NOT NULL,
+    details TEXT NOT NULL,
+    PRIMARY KEY (album_id, id)
+);
+CREATE TABLE IF NOT EXISTS people (
     album_id TEXT NOT NULL REFERENCES albums(id),
     id INTEGER NOT NULL,
     details TEXT NOT NULL,
@@ -161,6 +167,29 @@ class Database:
                 (photo.model_dump_json(), album_id, photo_id),
             )
             return photo
+
+    def people(self, album_id: str) -> list[Person]:
+        with self._open() as db:
+            return self._read_people(db, album_id)
+
+    def change_people(
+        self, album_id: str, change: Callable[[list[Person]], list[Person]]
+    ) -> list[Person]:
+        """Read, change and save in one go, so two quick edits never undo each other."""
+        with self._open() as db:
+            db.execute("BEGIN IMMEDIATE")
+            people = change(self._read_people(db, album_id))
+            db.execute("DELETE FROM people WHERE album_id = ?", (album_id,))
+            db.executemany(
+                "INSERT INTO people VALUES (?, ?, ?)",
+                [(album_id, person.id, person.model_dump_json()) for person in people],
+            )
+            return people
+
+    @staticmethod
+    def _read_people(db: sqlite3.Connection, album_id: str) -> list[Person]:
+        rows = db.execute("SELECT details FROM people WHERE album_id = ? ORDER BY id", (album_id,))
+        return [Person.model_validate_json(row["details"]) for row in rows]
 
     def add_version(self, album: Album) -> Album:
         """Save the album as its next version."""

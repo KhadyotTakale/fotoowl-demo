@@ -118,3 +118,7 @@ export type Look = {
 };
 
 export type ChatAnswer = { changed: boolean; reply: string; page: number | null };
+
+export type FaceRef = { photo_id: number; face: number };
+
+export type Person = { id: number; name: string; faces: FaceRef[] };

@@ -13,6 +13,7 @@ import numpy as np
 from PIL import Image
 
 from app import config
+from app.models import FaceRef
 
 SAFE_ID = re.compile(r"[a-z0-9]{1,40}")
 SAFE_PICTURE = re.compile(r"[a-z0-9-]{1,60}\.jpg")
@@ -95,16 +96,34 @@ class Storage:
         return self._path(album_id, "prints", f"{name}.zip")
 
     def save_embeddings(self, album_id: str, ids: list[int], vectors: np.ndarray) -> None:
-        buffer = BytesIO()
-        np.savez(buffer, ids=np.array(ids, dtype=np.int64), vectors=vectors)
-        self._replace(self._path(album_id, "embeddings.npz"), buffer.getvalue())
+        self._save_numbers(self._path(album_id, "embeddings.npz"), ids, vectors)
 
     def read_embeddings(self, album_id: str) -> tuple[list[int], np.ndarray] | None:
-        path = self._path(album_id, "embeddings.npz")
+        saved = self._read_numbers(self._path(album_id, "embeddings.npz"))
+        return ([int(i) for i in saved[0]], saved[1]) if saved else None
+
+    def save_face_numbers(self, album_id: str, refs: list[FaceRef], numbers: np.ndarray) -> None:
+        """Kept apart from the photo embeddings. The two must never be compared."""
+        ids = [(ref.photo_id, ref.face) for ref in refs]
+        self._save_numbers(self._path(album_id, "faces.npz"), ids, numbers)
+
+    def read_face_numbers(self, album_id: str) -> tuple[list[FaceRef], np.ndarray] | None:
+        saved = self._read_numbers(self._path(album_id, "faces.npz"))
+        if saved is None:
+            return None
+        return [FaceRef(photo_id=int(photo), face=int(face)) for photo, face in saved[0]], saved[1]
+
+    def _save_numbers(self, path: Path, ids: list, vectors: np.ndarray) -> None:
+        buffer = BytesIO()
+        np.savez(buffer, ids=np.array(ids, dtype=np.int64), vectors=vectors)
+        self._replace(path, buffer.getvalue())
+
+    @staticmethod
+    def _read_numbers(path: Path) -> tuple[np.ndarray, np.ndarray] | None:
         if not path.exists():
             return None
         with np.load(path, allow_pickle=False) as saved:
-            return [int(i) for i in saved["ids"]], saved["vectors"]
+            return saved["ids"], saved["vectors"]
 
     @staticmethod
     def _read(path: Path) -> Image.Image:

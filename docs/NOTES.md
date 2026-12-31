@@ -96,3 +96,20 @@ The one wrong photo is number 5, a haldi portrait from the side. The app is conf
 - **How:** the page is 3,600 wide with 3 real dots for every screen dot, and it loads the original photos instead of the small copies. The ZIP is named after the content of the pages, so an old print is never given out after a change.
 - **What we saw:** 9 pages took 9 seconds on the MacBook Air. Shrunk to screen size, they differ from the screen by 1.5 to 3.1 out of 255, because the originals are sharper than the small copies.
 - **Where it fails:** the colours are for screens (RGB). A print shop may need CMYK and extra space at the edges for cutting, which we do not add.
+
+## Phase 3: Know the people
+
+- **What:** finds which faces belong to the same person. The user names each group once, such as Bride or Mother. The names go into the story plan and into typed changes.
+- **Why this:** SFace is small, free and runs on the Mac. DBSCAN finds the number of people by itself. K-means needs that number first, and it forces every guest into a group.
+- **How:**
+  - SFace turns each face of at least 45 pixels into 128 numbers. Two faces are close when their cosine distance is at most 0.45.
+  - DBSCAN joins faces through chains: A is close to B, and B is close to C, so all three are one person. A face close to nobody stays alone.
+  - Two groups with the same name become one. This is how the user joins a person who was split.
+- **Why face numbers and photo numbers are never mixed:** OpenCLIP describes the scene and SFace describes the face. They come from different models, so comparing them means nothing. They are saved in separate files.
+- **What we saw on the 41 demo photos:** 84 faces were large enough. DBSCAN made 10 groups and left 21 faces alone. The bride's group has 36 faces, in both her yellow haldi clothes and her red wedding clothes.
+  - Two photos of the bride score 0.47 in the middle, and as low as 0.12 when she turns away. The bride and others score 0.18 in the middle. The low pairs are still joined, because of the chains.
+- **Where it fails:**
+  - Photo 5 shows the bride from the side, and it was left out of her group.
+  - One small group of women with glasses may hold two different people. I could not tell by eye.
+  - Chains can also join two people. At a distance of 0.6, most faces became one big group.
+- **Privacy:** faces never leave the Mac. The names do go to the online AI as text, so the screen suggests roles instead of real names.

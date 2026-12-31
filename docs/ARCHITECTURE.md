@@ -135,10 +135,10 @@ All numbers are in the config file. They were chosen on the 41 demo photos with 
 
 ### 5. People
 
-- YuNet finds faces. Ignore very small ones.
+- YuNet finds faces. Faces under 45 pixels on the small copy are protected from cropping but not compared.
 - SFace makes 128 numbers per face, and DBSCAN with cosine distance groups them.
 - Faces that match nobody stay ungrouped. This is normal for guests.
-- The user names each group once, and can merge two groups or remove a wrong face.
+- The user names each group once, joins two groups by giving them the same name, or removes a wrong face.
 - Wrongly joining two people is worse than splitting one person into two groups, so tune for that.
 
 ### 6. Story
@@ -269,7 +269,9 @@ SQLite stores where each photo is, not the photo itself. We use no paid cloud st
 | `GET /albums/{id}/photos/{photo_id}/image` | Small copy of one photo |
 | `PATCH /albums/{id}/photos/{photo_id}` | Correct the ceremony |
 | `POST /albums/{id}/rerun` | Try a failed album again, or repeat the work from one step |
-| `GET /albums/{id}/people`, `PATCH /people/{id}` | See and name people |
+| `GET /albums/{id}/people` | Groups of faces, the biggest first |
+| `PATCH /albums/{id}/people/{person_id}` | Name a group. Two groups with the same name are joined |
+| `DELETE /albums/{id}/people/{person_id}/faces/{photo_id}/{face}` | Remove a wrong face |
 | `POST /albums/{id}/build` | Plan and lay out the album |
 | `POST /albums/{id}/review` | Run the art director |
 | `GET /albums/{id}/reviews` | What the art director saw: scores, reasons and pictures |

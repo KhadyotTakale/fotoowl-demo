@@ -6,6 +6,7 @@ from statistics import median
 from app import config
 from app.ai_client import AiClient, AiUnavailable, BadAnswer
 from app.models import Ceremony, Photo, PlannedPage, StoryPlan
+from app.steps.people import describe_faces
 
 log = logging.getLogger(__name__)
 
@@ -29,11 +30,11 @@ def in_story_order(photos: list[Photo]) -> list[Photo]:
     )
 
 
-def describe(photo: Photo, usual_sharpness: float) -> str:
+def describe(photo: Photo, usual_sharpness: float, names: dict[int, list[str]]) -> str:
     time = photo.taken_at.strftime("%H:%M") if photo.taken_at else "time unknown"
     shape = "wide" if photo.width >= photo.height else "tall"
     sharp = "sharp" if (photo.sharpness or 0) >= usual_sharpness else "a little soft"
-    faces = f"{len(photo.faces)} face{'' if len(photo.faces) == 1 else 's'}"
+    faces = describe_faces(photo, names)
     return f"photo {photo.id}: {photo.ceremony}, {time}, {faces}, {shape}, {sharp}"
 
 
@@ -90,12 +91,14 @@ def simple_plan(photos: list[Photo]) -> StoryPlan:
     return StoryPlan(pages=pages[: config.MAX_PAGES])
 
 
-def plan_story(photos: list[Photo], ai: AiClient) -> tuple[StoryPlan, bool]:
+def plan_story(
+    photos: list[Photo], ai: AiClient, names: dict[int, list[str]]
+) -> tuple[StoryPlan, bool]:
     """Returns the plan, and whether the AI made it."""
     kept = in_story_order([photo for photo in photos if not photo.is_spare])
     usual = median(photo.sharpness or 0 for photo in kept)
     question = f"Ceremonies in order: {', '.join(ceremony_order(kept))}\n"
-    question += "\n".join(describe(photo, usual) for photo in kept)
+    question += "\n".join(describe(photo, usual, names) for photo in kept)
 
     asked = question
     for _ in range(2):

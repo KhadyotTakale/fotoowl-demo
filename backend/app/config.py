@@ -57,6 +57,12 @@ REPEAT_PLACES_NO_TIME = 3
 # Faces
 FACE_CONFIDENCE = 0.8
 MIN_FACE_SHARE = 0.03  # of the photo's shorter side
+FACE_PICTURE = 160
+
+# People. Chosen by eye on the 41 demo photos. At 0.6, different people join into one group.
+MIN_FACE_PIXELS = 45  # on the small copy. Smaller faces are not compared
+FACE_DISTANCE = 0.45
+MAX_NAME_LENGTH = 30
 
 CEREMONY_DESCRIPTIONS: dict[str, list[str]] = {
     "haldi": [
@@ -136,7 +142,8 @@ Rules:
 - Inside a ceremony, follow the time.
 - Change the number of photos from page to page. Give a strong photo a page of its own.
 - Give each page a short title of at most {MAX_TITLE_LENGTH} characters, in plain warm English.
-  Never invent names, places or relations.
+  Never invent names, places or relations. You may use a name that is in the list.
+- If photos name the people in them, give the big places to the named people.
 
 Answer only with JSON in this shape:
 {{"pages": [{{"ceremony": "haldi", "title": "Golden morning", "photos": [3, 1, 4]}}]}}"""
@@ -193,10 +200,11 @@ Write "search" in English, as a short description of what the photo should show.
 Ceremonies: haldi, mehndi, shaadi, reception, bidaai, other. Set "ceremony" only if it is named.
 
 Allowed actions:
-{"action": "add_photos", "page": 1, "search": "sacred fire", "ceremony": "shaadi", "count": 1}
+{"action": "add_photos", "page": 1, "search": "sacred fire", "people": ["Bride"],
+ "ceremony": "shaadi", "count": 1}
 {"action": "remove_photo", "page": 1, "photo_id": 3}
-{"action": "swap_photo", "page": 1, "photo_id": 3, "search": "bride smiling"}
-{"action": "set_hero", "page": 1, "search": "women laughing"}
+{"action": "swap_photo", "page": 1, "photo_id": 3, "search": "smiling", "people": ["Bride"]}
+{"action": "set_hero", "page": 1, "search": "women laughing", "people": []}
 {"action": "set_hero", "page": 1, "photo_id": 3}
 {"action": "make_bigger", "page": 1, "photo_id": 3}
 {"action": "simplify_page", "page": 1}
@@ -204,6 +212,9 @@ Allowed actions:
 
 - "Too crowded" or "too many photos" means simplify_page.
 - Use no_action if the message is not about changing the album, or if no action fits.
-- You do not know anyone's name or family relation. If the message needs one, use no_action.
+- "people" may hold only names from the list "People the user named", spelled the same way.
+  Match them by meaning in any language: "aai" is Mother if Mother is in the list.
+- If the message needs a person who is not in that list, use no_action and say that the person
+  must first be named on the People page.
 
 Answer only with the JSON of one action."""
