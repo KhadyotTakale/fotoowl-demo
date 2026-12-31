@@ -146,6 +146,7 @@ class Runner:
         album_id = album.album_id
         all_looks: list[Look] = []
         photos = self.database.photos(album_id)
+        names = names_in_photos(self.database.people(album_id))
         with self.open_camera(album_id, False) as photograph:
             for page in album.pages:
 
@@ -155,7 +156,9 @@ class Runner:
                     self.storage.save_picture(album_id, name, picture)
                     return name
 
-                album, looks = improve_page(album, page.page, photos, self.ai, photograph, save)
+                album, looks = improve_page(
+                    album, page.page, photos, self.ai, photograph, save, names
+                )
                 all_looks += looks
         return album, all_looks
 

@@ -10,6 +10,7 @@ from app import config
 from app.actions import CannotApply, apply_action, find_page, unused_photos
 from app.ai_client import AiClient, AiUnavailable, BadAnswer
 from app.models import Album, AlbumPage, Look, NoAction, Photo, Review
+from app.steps.people import describe_faces
 
 log = logging.getLogger(__name__)
 
@@ -27,13 +28,15 @@ class State(TypedDict):
     finished: bool
 
 
-def describe_page(page: AlbumPage, album: Album, photos: list[Photo]) -> str:
+def describe_page(
+    page: AlbumPage, album: Album, photos: list[Photo], names: dict[int, list[str]]
+) -> str:
     by_id = {photo.id: photo for photo in photos}
 
     def line(photo_id: int) -> str:
         photo = by_id[photo_id]
         shape = "wide" if photo.width >= photo.height else "tall"
-        return f"photo {photo_id}: {shape}, {len(photo.faces)} faces"
+        return f"photo {photo_id}: {shape}, {describe_faces(photo, names)}"
 
     size = {item.photo_id: item.box.w * item.box.h for item in page.placements}
     lines = [f"Page {page.page}, {page.ceremony}. The big photo is photo {page.photos[0]}."]
@@ -50,6 +53,7 @@ def improve_page(
     ai: AiClient,
     photograph: Photograph,
     save_picture: SavePicture,
+    names: dict[int, list[str]],
 ) -> tuple[Album, list[Look]]:
     """Look, score, fix and look again. Always returns the best version seen."""
 
@@ -57,7 +61,7 @@ def improve_page(
         album, looks = state["album"], state["looks"]
         page = find_page(album, number)
         picture = photograph(page)
-        question = describe_page(page, album, photos)
+        question = describe_page(page, album, photos, names)
         if state["tried"]:
             question += "\nAlready tried, do not repeat: " + "; ".join(state["tried"])
         try:

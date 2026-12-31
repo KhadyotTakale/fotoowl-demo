@@ -173,7 +173,8 @@ Give 0, 1 or 2 points for each question. 2 is excellent, 1 is acceptable, 0 is w
 - no_similar_photos: are all photos on the page clearly different from each other?
 - balance_and_space: are sizes and white space balanced, with no tiny or lost photo?
 - matching_light: do the photos match in light and colour?
-- people_visible: are the important people clearly visible?
+- people_visible: are the important people clearly visible? If the list names people, they are
+  the important ones.
 
 Then choose the one fix that would help most, using only the photo numbers in the list:
 {"action": "remove_photo", "page": 1, "photo_id": 3}

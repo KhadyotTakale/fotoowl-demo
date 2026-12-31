@@ -56,7 +56,13 @@ def improve(folder: Path, asker: object) -> tuple[Album, Album, list[Look]]:
 
     ai = AiClient(Database(folder / "a.db"), asker, no_ai)
     best, looks = improve_page(
-        album, 1, PHOTOS, ai, photograph, lambda page, look, data: f"{page}-{look}.jpg"
+        album,
+        1,
+        PHOTOS,
+        ai,
+        photograph,
+        lambda page, look, data: f"{page}-{look}.jpg",
+        {2: ["Bride"]},
     )
     return album, best, looks
 
@@ -66,8 +72,10 @@ def scores(looks: list[Look]) -> list[tuple[int, bool]]:
 
 
 def test_a_good_page_is_left_alone(tmp_path: Path) -> None:
-    before, best, looks = improve(tmp_path, Qwen(review(8, REMOVE_4)))
+    qwen = Qwen(review(8, REMOVE_4))
+    before, best, looks = improve(tmp_path, qwen)
     assert best == before
+    assert "photo 2: wide, 0 faces, with Bride" in qwen.questions[0]
     assert scores(looks) == [(8, True)]
 
 
