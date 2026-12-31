@@ -6,7 +6,7 @@ from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from pathlib import Path
 
-from app.models import Album, AlbumStatus, ChatAnswer, Look, Person, Photo, SkippedFile
+from app.models import Album, AlbumStatus, ChatAnswer, Credit, Look, Person, Photo, SkippedFile
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS albums (
@@ -16,6 +16,11 @@ CREATE TABLE IF NOT EXISTS albums (
     error TEXT,
     skipped TEXT NOT NULL DEFAULT '[]',
     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE TABLE IF NOT EXISTS album_extras (
+    album_id TEXT PRIMARY KEY REFERENCES albums(id),
+    credit TEXT,
+    progress TEXT
 );
 CREATE TABLE IF NOT EXISTS done_steps (
     album_id TEXT NOT NULL REFERENCES albums(id),
@@ -80,9 +85,30 @@ class Database:
         finally:
             db.close()
 
-    def create_album(self, album_id: str) -> None:
+    def create_album(self, album_id: str, credit: Credit | None = None) -> None:
         with self._open() as db:
             db.execute("INSERT INTO albums (id, state) VALUES (?, 'running')", (album_id,))
+            db.execute(
+                "INSERT INTO album_extras VALUES (?, ?, NULL)",
+                (album_id, credit.model_dump_json() if credit else None),
+            )
+
+    def set_progress(self, album_id: str, progress: str | None) -> None:
+        with self._open() as db:
+            db.execute(
+                "UPDATE album_extras SET progress = ? WHERE album_id = ?", (progress, album_id)
+            )
+
+    def finished_sample(self) -> str | None:
+        """The newest finished album that was made from the sample photos."""
+        with self._open() as db:
+            row = db.execute(
+                """SELECT albums.id FROM albums JOIN album_extras ON album_id = albums.id
+                WHERE credit IS NOT NULL AND state = 'ready'
+                AND EXISTS (SELECT 1 FROM album_versions WHERE album_id = albums.id)
+                ORDER BY albums.rowid DESC LIMIT 1"""
+            ).fetchone()
+        return row["id"] if row else None
 
     def set_state(
         self, album_id: str, state: str, step: str | None = None, error: str | None = None
@@ -95,7 +121,12 @@ class Database:
 
     def status(self, album_id: str) -> AlbumStatus | None:
         with self._open() as db:
-            row = db.execute("SELECT * FROM albums WHERE id = ?", (album_id,)).fetchone()
+            row = db.execute(
+                """SELECT albums.*, credit, progress,
+                EXISTS (SELECT 1 FROM album_versions WHERE album_id = albums.id) AS has_album
+                FROM albums LEFT JOIN album_extras ON album_id = albums.id WHERE albums.id = ?""",
+                (album_id,),
+            ).fetchone()
             if row is None:
                 return None
             done = db.execute(
@@ -108,6 +139,9 @@ class Database:
             done_steps=[item["step"] for item in done],
             error=row["error"],
             skipped=json.loads(row["skipped"]),
+            has_album=bool(row["has_album"]),
+            progress=row["progress"],
+            credit=Credit.model_validate_json(row["credit"]) if row["credit"] else None,
         )
 
     def unfinished_albums(self) -> list[str]:

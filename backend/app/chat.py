@@ -13,6 +13,7 @@ from app.ai_client import AiClient, AiUnavailable, BadAnswer
 from app.database import Database
 from app.models import (
     Action,
+    ActionRequest,
     AddPhotos,
     Album,
     AlbumPage,
@@ -137,7 +138,21 @@ def find_photos(
     ]
     if (action.search or action.people) and not usable:
         raise CannotApply(explain_no_photo(best, album, page))
+    if isinstance(action, SwapPhoto) and not action.search:
+        # Go on from the current photo, so swapping again and again shows every photo.
+        usable.sort(key=lambda photo: (photo.id <= action.photo_id, photo.id))
     return [photo.id for photo in sorted(usable, key=lambda photo: photo.is_spare)]
+
+
+ChooseAction = Callable[[Album, list[Photo], list[Person]], Action]
+DONE = {
+    "add_photos": "Added to page {page}.",
+    "remove_photo": "Removed from page {page}.",
+    "swap_photo": "Swapped on page {page}.",
+    "set_hero": "That is now the main photo of page {page}.",
+    "make_bigger": "Made bigger on page {page}.",
+    "simplify_page": "Page {page} has more space now.",
+}
 
 
 class ChatEditor:
@@ -155,24 +170,36 @@ class ChatEditor:
         self._one_at_a_time = Lock()
 
     def answer(self, album_id: str, message: ChatMessage) -> ChatAnswer:
+        """A typed change: the LLM picks the action."""
+
+        def choose(album: Album, photos: list[Photo], people: list[Person]) -> Action:
+            facts = describe_album(album, photos, people, message.page)
+            question = f"{facts}\n\nMessage: {message.message}"
+            return self.ai.ask(config.TEXT_MODEL, config.CHAT_PROMPT, question, ChosenAction).root
+
+        return self._once(album_id, message.request_id, choose)
+
+    def change(self, album_id: str, request: ActionRequest) -> ChatAnswer:
+        """A change made by clicking: the action is known, so no AI is needed."""
+        return self._once(album_id, request.request_id, lambda *_: request.action)
+
+    def _once(self, album_id: str, request_id: str, choose: ChooseAction) -> ChatAnswer:
         """The same request ID always returns the first answer and changes nothing again."""
         with self._one_at_a_time:
-            if saved := self.database.chat_answer(album_id, message.request_id):
+            if saved := self.database.chat_answer(album_id, request_id):
                 return saved
-            answer, album = self._work(album_id, message)
-            return self.database.save_chat(album_id, message.request_id, answer, album)
+            answer, album = self._work(album_id, choose)
+            return self.database.save_chat(album_id, request_id, answer, album)
 
-    def _work(self, album_id: str, message: ChatMessage) -> tuple[ChatAnswer, Album | None]:
+    def _work(self, album_id: str, choose: ChooseAction) -> tuple[ChatAnswer, Album | None]:
         album = self.database.latest_album(album_id)
         embeddings = self.storage.read_embeddings(album_id)
         if album is None or embeddings is None:
             return ChatAnswer(changed=False, reply="Make the album first."), None
         photos = self.database.photos(album_id)
         people = self.database.people(album_id)
-        facts = describe_album(album, photos, people, message.page)
-        question = f"{facts}\n\nMessage: {message.message}"
         try:
-            action = self.ai.ask(config.TEXT_MODEL, config.CHAT_PROMPT, question, ChosenAction).root
+            action = choose(album, photos, people)
             found = find_photos(action, album, photos, people, *embeddings, self.load_embedder)
             changed = apply_action(album, action, photos, found)
         except CannotApply as reason:
@@ -181,5 +208,5 @@ class ChatEditor:
             log.warning("The message could not be understood: %s", error)
             reply = "I could not work that out just now. Your album is unchanged. Please try again."
             return ChatAnswer(changed=False, reply=reply), None
-        reply = f"Done. Page {action.page} is updated."
+        reply = DONE[action.action].format(page=action.page)
         return ChatAnswer(changed=True, reply=reply, page=action.page), changed

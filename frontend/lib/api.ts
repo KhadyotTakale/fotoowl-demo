@@ -31,7 +31,28 @@ export type AlbumStatus = {
   done_steps: string[];
   error: string | null;
   skipped: { file_name: string; reason: string }[];
+  has_album: boolean;
+  progress: string | null;
+  credit: Credit | null;
 };
+
+export type Credit = {
+  author: string;
+  author_link: string;
+  licence: string;
+  licence_link: string;
+};
+
+export type Sample = {
+  photos: number;
+  credit: Credit;
+  album_id: string | null;
+};
+
+/** A change made by clicking. The backend checks it like any other change. */
+export type Action =
+  | { action: "remove_photo" | "swap_photo" | "make_bigger" | "set_hero"; page: number; photo_id: number }
+  | { action: "simplify_page"; page: number };
 
 /** Call the backend. Throws an Error with a message that can be shown to the user. */
 export async function api<T>(path: string, init?: RequestInit): Promise<T> {
@@ -72,13 +93,15 @@ export function photoUrl(
 export async function runJob(
   albumId: string,
   job: "review" | "print",
+  onProgress: (progress: string | null) => void,
 ): Promise<void> {
   let status = await api<AlbumStatus>(`/albums/${albumId}/${job}`, {
     method: "POST",
   });
   while (status.state === "running") {
-    await new Promise((done) => setTimeout(done, 1500));
+    await new Promise((done) => setTimeout(done, 700));
     status = await api<AlbumStatus>(`/albums/${albumId}/status`);
+    onProgress(status.progress);
   }
   if (status.error) throw new Error(status.error);
 }

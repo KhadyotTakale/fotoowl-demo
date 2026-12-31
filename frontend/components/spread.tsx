@@ -17,11 +17,15 @@ export function Spread({
   page,
   fold = true,
   size = "image",
+  picked,
+  onPick,
 }: {
   albumId: string;
   page: AlbumPage;
   fold?: boolean;
   size?: "image" | "original";
+  picked?: number | null;
+  onPick?: (photoId: number) => void;
 }) {
   // Text sizes follow the page width, so the screen and the print look the same.
   const titleSize = page.text.w >= 10 ? 3.4 : page.text.w >= 7 ? 2.5 : 1.9;
@@ -52,12 +56,25 @@ export function Spread({
               top: `${(-crop.y / crop.h) * 100}%`,
             }}
           />
+          {onPick && (
+            <button
+              type="button"
+              aria-label={`Change photo ${photo_id}`}
+              aria-pressed={picked === photo_id}
+              onClick={() => onPick(photo_id)}
+              className={`absolute inset-0 cursor-pointer transition focus-visible:-outline-offset-4 ${
+                picked === photo_id
+                  ? "ring-4 ring-gold ring-inset"
+                  : "hover:bg-ink/5 hover:ring-2 hover:ring-gold hover:ring-inset"
+              }`}
+            />
+          )}
         </div>
       ))}
       {page.title && (
         <div className="absolute flex items-end" style={place(page.text)}>
           <h2
-            className="font-display leading-[1.12] text-balance"
+            className="font-album leading-[1.12] text-balance"
             style={{ color: page.colour, fontSize: `${titleSize}cqw` }}
           >
             {page.title}

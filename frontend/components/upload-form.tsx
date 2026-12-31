@@ -1,35 +1,50 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useState } from "react";
-import { api, messageOf } from "@/lib/api";
+import { useEffect, useState } from "react";
+import { Button, Icon, Problem, look } from "@/components/ui";
+import { type Sample, api, messageOf } from "@/lib/api";
 
 export function UploadForm() {
   const router = useRouter();
-  const [uploading, setUploading] = useState(false);
+  const [busy, setBusy] = useState<"upload" | "sample" | null>(null);
   const [dragging, setDragging] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
+  const [sample, setSample] = useState<Sample | null>(null);
 
-  async function upload(file: File | undefined) {
-    if (!file || uploading) return;
-    setUploading(true);
+  useEffect(() => {
+    api<Sample>("/sample")
+      .then(setSample)
+      .catch(() => setSample(null));
+    // Next.js keeps this screen while an album is open. Unlock it for the next visit.
+    return () => setBusy(null);
+  }, []);
+
+  async function start(kind: "upload" | "sample", path: string, body?: FormData) {
+    if (busy) return;
+    setBusy(kind);
     setProblem(null);
-    const body = new FormData();
-    body.append("file", file);
     try {
-      const album = await api<{ album_id: string }>("/albums", {
+      const album = await api<{ album_id: string }>(path, {
         method: "POST",
         body,
       });
       router.push(`/albums/${album.album_id}`);
     } catch (error) {
       setProblem(messageOf(error));
-      setUploading(false);
+      setBusy(null);
     }
   }
 
+  function upload(files: FileList | null) {
+    if (!files?.length) return;
+    const body = new FormData();
+    for (const file of files) body.append("file", file);
+    start("upload", "/albums", body);
+  }
+
   return (
-    <div className="space-y-3">
+    <div className="space-y-5">
       <label
         onDragOver={(event) => {
           event.preventDefault();
@@ -39,35 +54,46 @@ export function UploadForm() {
         onDrop={(event) => {
           event.preventDefault();
           setDragging(false);
-          upload(event.dataTransfer.files[0]);
+          upload(event.dataTransfer.files);
         }}
-        className={`flex cursor-pointer flex-col items-start gap-4 border p-8 transition-colors focus-within:border-henna sm:flex-row sm:items-center sm:justify-between ${
-          dragging ? "border-henna bg-henna/5" : "border-line"
+        className={`flex cursor-pointer flex-col items-center gap-5 rounded-3xl border-2 border-dashed px-8 py-10 shadow-card transition focus-within:border-navy ${
+          dragging
+            ? "border-gold bg-gold-soft/30"
+            : "border-ink/15 bg-surface hover:border-gold"
         }`}
       >
-        <span>
-          <span className="block text-lg">Drop a ZIP of photos here</span>
-          <span className="text-sm text-quiet">JPG or PNG, up to 500 photos</span>
+        <span className={look.primary}>
+          {busy === "upload" ? "Uploading…" : "Choose photos"}
+          <Icon name="upload" />
         </span>
-        <span className="bg-ink px-6 py-3 text-paper">
-          {uploading ? "Uploading…" : "Choose ZIP"}
+        <span className="text-quiet">
+          or drop them here. JPG, PNG or one ZIP, up to 500 photos
         </span>
         <input
           type="file"
-          accept=".zip,application/zip"
-          disabled={uploading}
+          multiple
+          accept=".zip,.jpg,.jpeg,.png"
+          aria-label="Choose photos"
+          disabled={busy !== null}
           className="sr-only"
           onChange={(event) => {
-            upload(event.target.files?.[0]);
+            upload(event.target.files);
             event.target.value = "";
           }}
         />
       </label>
-      {problem && (
-        <p role="alert" className="text-henna">
-          {problem}
-        </p>
+      {sample && sample.photos > 0 && (
+        <Button
+          kind="text"
+          disabled={busy !== null}
+          onClick={() => start("sample", "/sample")}
+        >
+          {busy === "sample"
+            ? "Opening the sample…"
+            : `No photos at hand? Try a real wedding with ${sample.photos} photos`}
+        </Button>
       )}
+      <Problem>{problem}</Problem>
     </div>
   );
 }

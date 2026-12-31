@@ -156,3 +156,29 @@ def test_a_failed_build_keeps_the_last_good_album(
         client.post(f"/albums/{album_id}/build")
         assert wait(client, album_id)["state"] == "failed"
         assert client.get(f"/albums/{album_id}").json()["version"] == 1
+
+
+def test_photos_can_be_uploaded_without_a_zip(client: TestClient) -> None:
+    same_name = [("file", ("a.jpg", jpg("haldi"))), ("file", ("a.jpg", jpg("shaadi")))]
+    album_id = client.post("/albums", files=same_name).json()["album_id"]
+    assert wait(client, album_id)["state"] == "ready"
+    assert len(client.get(f"/albums/{album_id}/photos").json()) == 2
+
+    mixed = [("file", ("a.jpg", jpg())), ("file", ("b.zip", zip_of(FILES)))]
+    assert client.post("/albums", files=mixed).status_code == 400
+
+
+def test_the_sample_wedding_always_carries_its_credit(client: TestClient, tmp_path: Path) -> None:
+    assert client.get("/sample").json()["photos"] == 0
+    assert client.post("/sample").status_code == 404
+
+    (tmp_path / "demo.zip").write_bytes(zip_of({"1.jpg": jpg(), "2.jpg": jpg("shaadi")}))
+    assert client.get("/sample").json()["photos"] == 2
+    album_id = client.post("/sample").json()["album_id"]
+    status = wait(client, album_id)
+    assert status["credit"]["author"] == "Goutam1962"
+    assert (status["has_album"], client.get("/sample").json()["album_id"]) == (False, None)
+
+    client.post(f"/albums/{album_id}/build")
+    assert wait(client, album_id)["has_album"] is True
+    assert client.get("/sample").json()["album_id"] == album_id

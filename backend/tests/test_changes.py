@@ -101,7 +101,7 @@ def test_a_message_changes_the_album_and_undo_brings_it_back(
     ai.next_answers = [ADD]
     assert say(client, album_id) == {
         "changed": True,
-        "reply": "Done. Page 1 is updated.",
+        "reply": "Added to page 1.",
         "page": 1,
     }
     assert pages(client, album_id) == [[1, 2, 3], [5]]
@@ -201,7 +201,7 @@ def test_the_album_stays_when_the_art_director_fails(
     ("likeness", "reply", "expected"),
     [
         # How well photos 1 to 5 fit the words. Page 1 shows 1 and 2, page 2 shows 5.
-        ([0.1, 0.1, 0.5, 0.4, 0.1], "Done. Page 1 is updated.", [1, 2, 3]),
+        ([0.1, 0.1, 0.5, 0.4, 0.1], "Added to page 1.", [1, 2, 3]),
         ([0.1, 0.1, 0.1, 0.4, 0.5], "That fits shaadi, but page 1 is a haldi page.", [1, 2]),
         ([0.5, 0.1, 0.4, 0.1, 0.1], "The photos that fit best are already on page 1.", [1, 2]),
     ],
@@ -248,3 +248,23 @@ def test_photos_too_small_for_print_are_listed(client: TestClient, album_id: str
     soft = client.get(f"/albums/{album_id}/print/soft-photos").json()
     assert {item["photo_id"] for item in soft} == {1, 2, 5}  # the test photos are 60 x 40
     assert all(item["dots_per_inch"] < 150 for item in soft)
+
+
+def test_a_click_changes_the_album_without_an_ai(client: TestClient, ai: Ai, album_id: str) -> None:
+    def click(number: int, **action: object) -> dict:
+        body = {"request_id": f"click-{number:04}", "action": {"page": 1, **action}}
+        return client.post(f"/albums/{album_id}/change", json=body).json()
+
+    asked = len(ai.questions)
+    assert (
+        click(1, action="set_hero", photo_id=2)["reply"] == "That is now the main photo of page 1."
+    )
+    assert pages(client, album_id)[0] == [2, 1]
+
+    # Swapping again and again goes through every photo that is not used yet.
+    seen = []
+    for number, current in enumerate((1, 3, 4), start=2):
+        click(number, action="swap_photo", photo_id=current)
+        seen.append(pages(client, album_id)[0][1])
+    assert seen == [3, 4, 1]
+    assert len(ai.questions) == asked

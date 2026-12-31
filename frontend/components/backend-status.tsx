@@ -3,8 +3,9 @@
 import { useEffect, useState } from "react";
 import { api } from "@/lib/api";
 
+/** Says nothing while all is well, and speaks up when the app cannot be reached. */
 export function BackendStatus() {
-  const [connected, setConnected] = useState<boolean | null>(null);
+  const [connected, setConnected] = useState(true);
 
   useEffect(() => {
     let active = true;
@@ -21,23 +22,13 @@ export function BackendStatus() {
     };
   }, []);
 
+  if (connected) return null;
   return (
-    <p role="status" className="flex items-center gap-2.5 text-sm text-quiet">
-      <span
-        aria-hidden
-        className={`size-2 rounded-full ${
-          connected === null
-            ? "bg-line"
-            : connected
-              ? "bg-emerald-600"
-              : "bg-red-600"
-        }`}
-      />
-      {connected === null
-        ? "Checking the backend"
-        : connected
-          ? "Backend connected"
-          : "Backend not reachable"}
+    <p
+      role="alert"
+      className="mt-2 rounded-2xl bg-navy px-5 py-3 text-center text-sm text-surface"
+    >
+      The backend is not running. This page continues by itself once it is back.
     </p>
   );
 }

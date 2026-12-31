@@ -2,7 +2,7 @@
 
 import hashlib
 import logging
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 
 import numpy as np
 
@@ -120,11 +120,13 @@ class Runner:
 
         def work(album: Album) -> None:
             with self.open_camera(album_id, True) as photograph:
-                pages = (
-                    (f"page-{page.page:02}.jpg", for_print(photograph(page)))
-                    for page in album.pages
-                )
-                self.storage.save_print(album_id, album.fingerprint(), pages)
+
+                def pages() -> Iterator[tuple[str, bytes]]:
+                    for page in album.pages:
+                        self._show_page(album, page.page)
+                        yield f"page-{page.page:02}.jpg", for_print(photograph(page))
+
+                self.storage.save_print(album_id, album.fingerprint(), pages())
 
         failed = "The print files could not be made. Please try again."
         self._work_on_album(album_id, PRINT, work, failed)
@@ -140,7 +142,13 @@ class Runner:
             log.exception("Album %s: %s failed", album_id, step)
             self.database.set_state(album_id, "ready", error=failed)
             return
+        finally:
+            self.database.set_progress(album_id, None)
         self.database.set_state(album_id, "ready")
+
+    def _show_page(self, album: Album, number: int) -> None:
+        progress = f"Page {number} of {len(album.pages)}"
+        self.database.set_progress(album.album_id, progress)
 
     def _improve(self, album: Album) -> tuple[Album, list[Look]]:
         album_id = album.album_id
@@ -149,6 +157,7 @@ class Runner:
         names = names_in_photos(self.database.people(album_id))
         with self.open_camera(album_id, False) as photograph:
             for page in album.pages:
+                self._show_page(album, page.page)
 
                 def save(number: int, look: int, picture: bytes) -> str:
                     mark = hashlib.sha256(picture).hexdigest()[:12]

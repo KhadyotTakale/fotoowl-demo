@@ -278,6 +278,8 @@ SQLite stores where each photo is, not the photo itself. We use no paid cloud st
 | `GET /albums/{id}` | Latest album |
 | `POST /albums/{id}/chat` | Typed change |
 | `POST /albums/{id}/undo` | Go back one version |
+| `POST /albums/{id}/change` | A change made by clicking a photo. The same actions as typing, but no AI is needed |
+| `GET /sample`, `POST /sample` | The sample wedding, with its credit. It works only if `data/demo.zip` is there |
 | `POST /albums/{id}/print` | Make the print JPGs |
 | `GET /albums/{id}/print` | Download the print JPGs as a ZIP |
 | `GET /albums/{id}/print/soft-photos` | Photos too small to be sharp in print |

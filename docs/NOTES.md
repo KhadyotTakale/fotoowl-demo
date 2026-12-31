@@ -113,3 +113,15 @@ The one wrong photo is number 5, a haldi portrait from the side. The app is conf
   - One small group of women with glasses may hold two different people. I could not tell by eye.
   - Chains can also join two people. At a distance of 0.6, most faces became one big group.
 - **Privacy:** faces never leave the Mac. The names do go to the online AI as text, so the screen suggests roles instead of real names.
+
+## The screens
+
+- **What:** the look follows FotoOwl's website: cream background, gold for the main action only, Inter Tight headlines, rounded cards and pill buttons. The album pages keep their own magazine style, because they are the printed product.
+- **Why this:** the demo should feel like a natural next step after FotoOwl's gallery. We use no FotoOwl logo, and every page says it is an independent demo.
+- **How we removed steps:**
+  - Drop loose photos or a ZIP. Loose photos are packed into a ZIP, so the backend still has one way in.
+  - The album opens by itself. Checking ceremonies and naming people are optional and can be done later.
+  - Click a photo to make it bigger, swap it or remove it. This uses the same checked actions as typing, so it works even when the online AI is down.
+  - Long work shows which page it is on.
+- **Bug we found by clicking through the app:** Next.js keeps earlier screens in memory. Going back to Photos jumped straight to the album again, because an old "making the album" note was still set.
+- **Where it fails:** the pages are 3 times as wide as they are high, so photos look small on a phone.

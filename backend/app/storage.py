@@ -6,7 +6,7 @@ import shutil
 import zipfile
 from collections.abc import Iterable
 from io import BytesIO
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import BinaryIO
 
 import numpy as np
@@ -36,6 +36,16 @@ class Storage:
     def save_upload(self, album_id: str, file: BinaryIO) -> None:
         with self.upload_path(album_id).open("wb") as target:
             shutil.copyfileobj(file, target)
+
+    def save_photos_as_upload(self, album_id: str, photos: Iterable[tuple[str, BinaryIO]]) -> None:
+        """Photos chosen one by one become the same kind of ZIP, so there is one way in."""
+        with zipfile.ZipFile(self.upload_path(album_id), "w", zipfile.ZIP_STORED) as archive:
+            for number, (name, file) in enumerate(photos, start=1):
+                safe = PurePosixPath(name.replace("\\", "/")).name.lstrip(".") or "photo"
+                if safe in archive.NameToInfo:
+                    safe = f"{number}-{safe}"
+                with archive.open(safe, "w", force_zip64=True) as target:
+                    shutil.copyfileobj(file, target)
 
     def upload_path(self, album_id: str) -> Path:
         return self._path(album_id, "upload.zip")

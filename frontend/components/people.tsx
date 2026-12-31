@@ -1,8 +1,10 @@
 "use client";
 
 import Image from "next/image";
-import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { type FormEvent, useEffect, useState } from "react";
+import { Button, Icon, Problem, look } from "@/components/ui";
+import { UpdateBar } from "@/components/update-bar";
 import {
   type FaceRef,
   type Person,
@@ -11,12 +13,14 @@ import {
   sendJson,
 } from "@/lib/api";
 
-const FIRST = 12;
-const IDEAS = ["Bride", "Groom", "Mother", "Father", "Sister", "Brother"];
+const FIRST = 6;
+const ROLES = ["Bride", "Groom", "Mother", "Father", "Sister", "Brother"];
 
 export function People({ albumId }: { albumId: string }) {
   const [people, setPeople] = useState<Person[] | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
+  const [changed, setChanged] = useState(false);
+  const router = useRouter();
 
   useEffect(() => {
     api<Person[]>(`/albums/${albumId}/people`)
@@ -28,46 +32,48 @@ export function People({ albumId }: { albumId: string }) {
     setProblem(null);
     try {
       setPeople(await api<Person[]>(`/albums/${albumId}/people/${path}`, init));
+      setChanged(true);
     } catch (error) {
       setProblem(messageOf(error));
     }
   }
 
+  async function update() {
+    try {
+      await api(`/albums/${albumId}/build`, { method: "POST" });
+      setChanged(false);
+      router.push(`/albums/${albumId}/book`);
+    } catch (error) {
+      setProblem(messageOf(error));
+    }
+  }
+
+  const taken = new Set(people?.map((person) => person.name));
   return (
-    <div className="space-y-10">
-      <Link
-        href={`/albums/${albumId}`}
-        className="text-sm text-quiet hover:text-ink"
-      >
-        Back to the photos
-      </Link>
+    <div className="space-y-8">
       <header className="space-y-3">
-        <h1 className="font-display text-5xl">Who is who</h1>
-        <p className="max-w-2xl text-quiet">
-          Name the people who matter, and leave the others empty. If one person
-          has two groups, give both the same name to join them. Names are sent
-          to the online AI, so a role such as Mother is enough.
+        <h1 className="text-4xl font-semibold tracking-[-0.03em] md:text-[54px] md:leading-tight">
+          Who is who
+        </h1>
+        <p className="max-w-2xl text-lg text-quiet">
+          Name the people who matter and skip the rest. Give two groups the same
+          name to join them. Names go to the online AI as text, so a role is
+          enough. Faces stay on this computer.
         </p>
       </header>
-      {problem && (
-        <p role="alert" className="text-henna">
-          {problem}
+      <Problem>{problem}</Problem>
+      {people?.length === 0 && (
+        <p className={`${look.card} p-8 text-quiet`}>
+          Nobody was found in more than one photo.
         </p>
       )}
-      {people?.length === 0 && (
-        <p>No person was found in more than one photo.</p>
-      )}
-      <datalist id="roles">
-        {IDEAS.map((idea) => (
-          <option key={idea} value={idea} />
-        ))}
-      </datalist>
-      <ul className="space-y-10">
+      <ul className="grid gap-5 lg:grid-cols-2">
         {people?.map((person) => (
           <Group
             key={`${person.id}-${person.name}`}
             albumId={albumId}
             person={person}
+            ideas={ROLES.filter((role) => !taken.has(role)).slice(0, 4)}
             onName={(name) =>
               change(`${person.id}`, sendJson("PATCH", { name }))
             }
@@ -79,6 +85,7 @@ export function People({ albumId }: { albumId: string }) {
           />
         ))}
       </ul>
+      {changed && <UpdateBar text="Saved." onUpdate={update} />}
     </div>
   );
 }
@@ -86,11 +93,13 @@ export function People({ albumId }: { albumId: string }) {
 function Group({
   albumId,
   person,
+  ideas,
   onName,
   onRemove,
 }: {
   albumId: string;
   person: Person;
+  ideas: string[];
   onName: (name: string) => void;
   onRemove: (face: FaceRef) => void;
 }) {
@@ -106,48 +115,63 @@ function Group({
   }
 
   return (
-    <li className="space-y-4 border-t border-line pt-6">
-      <form onSubmit={save} className="flex flex-wrap items-center gap-4">
+    <li className={`${look.card} space-y-5 p-6`}>
+      <form onSubmit={save} className="flex items-center gap-3">
         <input
-          list="roles"
           value={name}
           maxLength={30}
           onChange={(event) => setName(event.target.value)}
           aria-label={`Name of ${label}`}
           placeholder="Who is this?"
-          className="w-64 border border-line bg-paper px-3 py-2 font-display text-xl placeholder:text-quiet"
+          className="h-11 min-w-0 flex-1 rounded-full border border-line bg-canvas px-5 text-lg font-semibold placeholder:font-normal placeholder:text-quiet"
         />
-        {name.trim() !== person.name && (
-          <button
-            type="submit"
-            className="cursor-pointer bg-ink px-5 py-2 text-paper"
-          >
+        {name.trim() !== person.name ? (
+          <Button type="submit" className="h-11">
             Save
-          </button>
+          </Button>
+        ) : (
+          <span className={look.chip}>
+            {photos} photo{photos === 1 ? "" : "s"}
+          </span>
         )}
-        <span className="text-sm text-quiet">
-          In {photos} photo{photos === 1 ? "" : "s"}
-        </span>
       </form>
-      <ul className="flex flex-wrap gap-3">
+      {!person.name && (
+        <div className="flex flex-wrap gap-2">
+          {ideas.map((role) => (
+            <button
+              key={role}
+              type="button"
+              aria-label={`${label} is the ${role}`}
+              onClick={() => onName(role)}
+              className={`${look.chip} cursor-pointer transition hover:border-gold hover:bg-gold-soft/30 hover:text-ink`}
+            >
+              {role}
+            </button>
+          ))}
+        </div>
+      )}
+      <ul className="flex flex-wrap gap-2">
         {shown.map((face) => (
-          <li key={`${face.photo_id}-${face.face}`} className="relative">
+          <li
+            key={`${face.photo_id}-${face.face}`}
+            className="group relative size-16"
+          >
             <Image
               unoptimized
               src={`/api/albums/${albumId}/photos/${face.photo_id}/faces/${face.face}`}
               alt={`Face in photo ${face.photo_id}`}
               width={160}
               height={160}
-              className="size-20"
+              className="size-16 rounded-full object-cover"
             />
             <button
               type="button"
               onClick={() => onRemove(face)}
               aria-label={`Photo ${face.photo_id} is not ${label}`}
               title="Not this person"
-              className="absolute right-0 top-0 size-6 cursor-pointer bg-paper text-sm leading-none"
+              className="absolute -top-0.5 -right-0.5 grid size-6 cursor-pointer place-items-center rounded-full border border-line bg-surface opacity-0 transition group-hover:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100"
             >
-              ×
+              <Icon name="close" className="size-3" />
             </button>
           </li>
         ))}
@@ -156,9 +180,10 @@ function Group({
             <button
               type="button"
               onClick={() => setAll(true)}
-              className="h-20 cursor-pointer border border-line px-4 text-sm"
+              aria-label={`Show all ${person.faces.length} faces`}
+              className="size-16 cursor-pointer rounded-full border border-line font-label text-sm font-semibold text-quiet transition hover:text-ink"
             >
-              Show all {person.faces.length}
+              +{person.faces.length - shown.length}
             </button>
           </li>
         )}

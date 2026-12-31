@@ -1,37 +1,80 @@
 @import "tailwindcss";
 
 :root {
-  --paper: #ffffff;
-  --ink: #1b1a19;
-  --quiet: #6b6764;
-  --line: #dedbd8;
-  --henna: #8a3318;
+  --canvas: #f5f5f5;
+  --surface: #fffdf8;
+  --ink: #15130f;
+  --quiet: #5a5753;
+  --line: #15130f1a;
+  --gold: #fdbf36;
+  --gold-soft: #f3d188;
+  --earth: #7e6436;
+  --navy: #2b384d;
+  --success: #2bcb77;
+  --danger: #a3341f;
 }
 
 @theme inline {
-  --color-paper: var(--paper);
+  --color-canvas: var(--canvas);
+  --color-surface: var(--surface);
   --color-ink: var(--ink);
   --color-quiet: var(--quiet);
   --color-line: var(--line);
-  --color-henna: var(--henna);
-  --font-sans: var(--font-geist);
-  --font-display: var(--font-bodoni);
+  --color-gold: var(--gold);
+  --color-gold-soft: var(--gold-soft);
+  --color-earth: var(--earth);
+  --color-navy: var(--navy);
+  --color-success: var(--success);
+  --color-danger: var(--danger);
+  --font-sans: var(--font-inter-tight);
+  --font-label: var(--font-jakarta);
+  /* Only for the titles inside the printed album. */
+  --font-album: var(--font-bodoni);
+  --shadow-card: 0 1px 2px rgb(21 19 15 / 0.03),
+    0 18px 44px -20px rgb(21 19 15 / 0.16);
+  --shadow-album: 0 2px 6px rgb(21 19 15 / 0.05),
+    0 34px 70px -28px rgb(21 19 15 / 0.38);
+  --animate-arrive: arrive 500ms cubic-bezier(0.2, 0.7, 0.2, 1) both;
+  --animate-turn: turn 420ms ease-out;
 }
 
 body {
-  background: var(--paper);
+  background: var(--canvas);
+  background-image: radial-gradient(
+    ellipse 90% 520px at 50% -80px,
+    rgb(243 209 136 / 0.5),
+    transparent
+  );
+  background-repeat: no-repeat;
   color: var(--ink);
   font-family: var(--font-sans), sans-serif;
+  letter-spacing: -0.01em;
 }
 
 :focus-visible {
-  outline: 2px solid var(--henna);
+  outline: 2px solid var(--navy);
   outline-offset: 3px;
 }
 
 @keyframes turn {
   from {
     opacity: 0;
-    transform: translateX(3%);
+    transform: translateX(2%);
+  }
+}
+
+@keyframes arrive {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.98);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  ::before,
+  ::after {
+    animation-duration: 1ms !important;
+    transition-duration: 1ms !important;
   }
 }

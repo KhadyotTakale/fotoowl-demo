@@ -55,6 +55,23 @@ class SkippedFile(BaseModel):
     reason: str
 
 
+class Credit(BaseModel):
+    """Who took the photos. Open-licence photos must never be shown without it."""
+
+    author: str
+    author_link: str
+    licence: str
+    licence_link: str
+
+
+class Sample(BaseModel):
+    """The sample wedding that a visitor can try without own photos."""
+
+    photos: int  # 0 if there is no sample on this computer
+    credit: Credit
+    album_id: str | None = None  # a finished album of the sample, if there is one
+
+
 class AlbumStatus(BaseModel):
     album_id: str
     state: AlbumState
@@ -62,6 +79,9 @@ class AlbumStatus(BaseModel):
     done_steps: list[str] = Field(default_factory=list)
     error: str | None = None
     skipped: list[SkippedFile] = Field(default_factory=list)
+    has_album: bool = False
+    progress: str | None = None  # such as "Page 3 of 9", during long work
+    credit: Credit | None = None
 
 
 class AlbumCreated(BaseModel):
@@ -207,6 +227,13 @@ class ChatMessage(BaseModel):
     request_id: str = Field(min_length=8, max_length=64)
     message: str = Field(min_length=1, max_length=500)
     page: int = 1
+
+
+class ActionRequest(BaseModel):
+    """A change made by clicking. It is the same kind of action the LLM may pick."""
+
+    request_id: str = Field(min_length=8, max_length=64)
+    action: Action
 
 
 class ChatAnswer(BaseModel):

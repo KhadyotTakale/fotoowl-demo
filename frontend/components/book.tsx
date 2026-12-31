@@ -1,17 +1,24 @@
 "use client";
 
-import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { ArtDirector } from "@/components/art-director";
 import { Chat } from "@/components/chat";
+import { PhotoTools } from "@/components/photo-tools";
 import { Spread } from "@/components/spread";
+import { Button, Icon, type IconName, Problem, look } from "@/components/ui";
 import {
+  type Action,
   type Album,
+  type AlbumStatus,
+  type ChatAnswer,
   type Look,
   api,
   messageOf,
   runJob,
+  sendJson,
 } from "@/lib/api";
+
+type Work = "review" | "print" | "change";
 
 function download(address: string) {
   const link = document.createElement("a");
@@ -20,20 +27,34 @@ function download(address: string) {
   link.click();
 }
 
+/** Pages where a later look was kept, which means the art director made them better. */
+const improvedPages = (looks: Look[]) =>
+  looks.filter((item) => item.kept && item.look > 1).map((item) => item.page);
+
 export function Book({ albumId }: { albumId: string }) {
   const [album, setAlbum] = useState<Album | null>(null);
   const [looks, setLooks] = useState<Look[]>([]);
   const [problem, setProblem] = useState<string | null>(null);
-  const [working, setWorking] = useState<"review" | "print" | null>(null);
+  const [reply, setReply] = useState<string | null>(null);
+  const [work, setWork] = useState<Work | null>(null);
+  const [progress, setProgress] = useState<string | null>(null);
   const [current, setCurrent] = useState(0);
+  const [picked, setPicked] = useState<number | null>(null);
 
   const load = useCallback(async () => {
+    // The album may still be updating when this page opens.
+    let status = await api<AlbumStatus>(`/albums/${albumId}/status`);
+    while (status.state === "running") {
+      await new Promise((done) => setTimeout(done, 500));
+      status = await api<AlbumStatus>(`/albums/${albumId}/status`);
+    }
     const [nextAlbum, nextLooks] = await Promise.all([
       api<Album>(`/albums/${albumId}`),
       api<Look[]>(`/albums/${albumId}/reviews`),
     ]);
     setAlbum(nextAlbum);
     setLooks(nextLooks);
+    return nextLooks;
   }, [albumId]);
 
   useEffect(() => {
@@ -42,165 +63,229 @@ export function Book({ albumId }: { albumId: string }) {
   }, [load]);
 
   const last = album ? album.pages.length - 1 : 0;
+  const index = Math.min(current, last);
+
+  const goTo = useCallback((next: number) => {
+    setCurrent(next);
+    setPicked(null);
+  }, []);
 
   useEffect(() => {
-    function turn(event: KeyboardEvent) {
+    function press(event: KeyboardEvent) {
       if (event.target instanceof HTMLInputElement) return;
-      if (event.key === "ArrowRight")
-        setCurrent((now) => Math.min(now + 1, last));
-      if (event.key === "ArrowLeft") setCurrent((now) => Math.max(now - 1, 0));
+      if (event.key === "ArrowRight") goTo(Math.min(index + 1, last));
+      if (event.key === "ArrowLeft") goTo(Math.max(index - 1, 0));
+      if (event.key === "Escape") setPicked(null);
     }
-    window.addEventListener("keydown", turn);
-    return () => window.removeEventListener("keydown", turn);
-  }, [last]);
+    window.addEventListener("keydown", press);
+    return () => window.removeEventListener("keydown", press);
+  }, [goTo, index, last]);
 
-  async function start(job: "review" | "print") {
-    setWorking(job);
+  /** One thing at a time. Says what happened, and never leaves the buttons locked. */
+  async function run(kind: Work, task: () => Promise<string>) {
+    if (work) return;
+    setWork(kind);
     setProblem(null);
+    setReply(null);
     try {
-      await runJob(albumId, job);
-      if (job === "review") await load();
-      else download(`/api/albums/${albumId}/print`);
+      setReply(await task());
     } catch (error) {
       setProblem(messageOf(error));
     } finally {
-      setWorking(null);
+      setWork(null);
+      setProgress(null);
     }
   }
 
+  async function send(path: "chat" | "change", body: object) {
+    let changed = false;
+    await run("change", async () => {
+      const answer = await api<ChatAnswer>(
+        `/albums/${albumId}/${path}`,
+        sendJson("POST", { request_id: crypto.randomUUID(), ...body }),
+      );
+      changed = answer.changed;
+      if (changed) {
+        await load();
+        setPicked(null);
+        if (answer.page) setCurrent(answer.page - 1);
+      }
+      return answer.reply;
+    });
+    return changed;
+  }
+
+  const undo = () =>
+    run("change", async () => {
+      await api(`/albums/${albumId}/undo`, { method: "POST" });
+      await load();
+      setPicked(null);
+      return "Undone.";
+    });
+
+  const review = () =>
+    run("review", async () => {
+      await runJob(albumId, "review", setProgress);
+      const better = improvedPages(await load());
+      setPicked(null);
+      if (better.length === 0)
+        return "The art director looked at every page and changed nothing.";
+      setCurrent(better[0] - 1);
+      const pages =
+        better.length === last + 1
+          ? "every page"
+          : `page${better.length === 1 ? "" : "s"} ${better.join(", ")}`;
+      return `The art director improved ${pages}. See why below.`;
+    });
+
+  const print = () =>
+    run("print", async () => {
+      await runJob(albumId, "print", setProgress);
+      download(`/api/albums/${albumId}/print`);
+      return "Your print files are ready: one JPG for each page, 36 × 12 inches.";
+    });
+
   if (!album)
     return problem ? (
-      <p role="alert" className="text-henna">
-        {problem}
-      </p>
+      <Problem>{problem}</Problem>
     ) : (
-      <p className="text-quiet">Opening the album</p>
+      <div className="aspect-[3/1] w-full animate-pulse rounded-2xl bg-ink/5">
+        <p className="sr-only">Opening the album</p>
+      </div>
     );
 
-  const page = album.pages[Math.min(current, last)];
+  const page = album.pages[index];
+  const better = new Set(improvedPages(looks));
   return (
-    <div className="space-y-6">
-      <div className="flex items-center justify-between gap-6 text-sm text-quiet">
-        <Link href={`/albums/${albumId}`} className="hover:text-ink">
-          Back to the photos
-        </Link>
-        <p aria-live="polite" className="tabular-nums">
-          Page {current + 1} of {album.pages.length}
-        </p>
-        <div className="flex gap-3">
-          <JobButton disabled={working !== null} onClick={() => start("review")}>
-            {working === "review"
-              ? "The art director is looking…"
+    <div className="space-y-5">
+      <header className="flex flex-wrap items-center justify-between gap-4">
+        <h1 className="text-3xl font-semibold tracking-[-0.02em] md:text-[34px]">
+          Your album
+          <span
+            aria-live="polite"
+            className="ml-4 text-lg font-normal text-quiet tabular-nums"
+          >
+            Page {index + 1} of {album.pages.length}
+          </span>
+        </h1>
+        <div className="flex flex-wrap gap-3">
+          <Button onClick={undo} disabled={work !== null || album.version < 2}>
+            <Icon name="undo" /> Undo
+          </Button>
+          <Button onClick={review} disabled={work !== null}>
+            <Icon name="spark" />
+            {work === "review"
+              ? (progress ?? "Looking…")
               : "Ask the art director"}
-          </JobButton>
-          <JobButton disabled={working !== null} onClick={() => start("print")}>
-            {working === "print" ? "Making print files…" : "Print files"}
-          </JobButton>
+          </Button>
+          <Button kind="primary" onClick={print} disabled={work !== null}>
+            {work === "print" ? (progress ?? "Preparing…") : "Download for print"}
+            <Icon name="download" />
+          </Button>
         </div>
-      </div>
-      {problem && (
-        <p role="alert" className="text-henna">
-          {problem}
-        </p>
-      )}
-      <div className="overflow-hidden shadow-[0_18px_50px_-18px_rgb(0_0_0/0.35)]">
+      </header>
+
+      <div className="relative">
         <div
-          key={`${current}-${album.version}`}
-          className="motion-safe:animate-[turn_420ms_ease-out]"
+          className={`overflow-hidden rounded-md shadow-album transition-opacity ${
+            work === "change" ? "opacity-60" : ""
+          }`}
         >
-          <Spread albumId={albumId} page={page} />
+          <div key={`${index}-${album.version}`} className="animate-turn">
+            <Spread
+              albumId={albumId}
+              page={page}
+              picked={picked}
+              onPick={(photoId) =>
+                setPicked(picked === photoId ? null : photoId)
+              }
+            />
+          </div>
         </div>
-      </div>
-      <div className="flex items-center gap-4">
-        <TurnButton
-          label="Previous page"
-          sign="←"
-          disabled={current === 0}
-          onClick={() => setCurrent(current - 1)}
-        />
-        <ol className="flex flex-1 gap-2 overflow-x-auto p-1">
-          {album.pages.map((item, index) => (
-            <li key={item.page} className="w-28 shrink-0">
-              <button
-                type="button"
-                aria-label={`Go to page ${item.page}`}
-                aria-current={index === current ? "page" : undefined}
-                onClick={() => setCurrent(index)}
-                className={`block w-full cursor-pointer border ${
-                  index === current ? "border-ink" : "border-line"
-                }`}
-              >
-                <Spread albumId={albumId} page={item} />
-              </button>
-            </li>
-          ))}
-        </ol>
-        <TurnButton
-          label="Next page"
-          sign="→"
-          disabled={current === last}
-          onClick={() => setCurrent(current + 1)}
+        <Turn side="left" disabled={index === 0} onClick={() => goTo(index - 1)} />
+        <Turn
+          side="right"
+          disabled={index === last}
+          onClick={() => goTo(index + 1)}
         />
       </div>
+
+      <div className="flex min-h-13 items-center justify-center text-center">
+        {picked !== null ? (
+          <PhotoTools
+            page={page.page}
+            photoId={picked}
+            busy={work !== null}
+            onAction={(action: Action) => send("change", { action })}
+            onClose={() => setPicked(null)}
+          />
+        ) : problem ? (
+          <Problem>{problem}</Problem>
+        ) : (
+          <p role="status" className={reply ? "font-medium" : "text-quiet"}>
+            {reply ?? "Click a photo to change it"}
+          </p>
+        )}
+      </div>
+
+      <ol className="flex gap-3 overflow-x-auto px-1 py-2">
+        {album.pages.map((item, place) => (
+          <li key={item.page} className="w-28 shrink-0">
+            <button
+              type="button"
+              aria-label={`Go to page ${item.page}`}
+              aria-current={place === index ? "page" : undefined}
+              onClick={() => goTo(place)}
+              className={`block w-full cursor-pointer overflow-hidden rounded-lg ring-2 transition ${
+                place === index ? "ring-gold" : "ring-line hover:ring-ink/25"
+              }`}
+            >
+              <Spread albumId={albumId} page={item} />
+            </button>
+            <p className="mt-2 flex items-center justify-center gap-1.5 text-xs text-quiet tabular-nums">
+              {item.page}
+              {better.has(item.page) && (
+                <Icon name="spark" className="size-3 text-earth" />
+              )}
+            </p>
+          </li>
+        ))}
+      </ol>
+
       <Chat
-        albumId={albumId}
-        page={page.page}
-        canUndo={album.version > 1}
-        locked={working !== null}
-        onChange={async (changed) => {
-          await load();
-          if (changed) setCurrent(changed - 1);
-        }}
+        busy={work !== null}
+        onSend={(message) => send("chat", { message, page: page.page })}
       />
       <ArtDirector
         albumId={albumId}
-        looks={looks.filter((look) => look.page === page.page)}
+        looks={looks.filter((item) => item.page === page.page)}
       />
     </div>
   );
 }
 
-function JobButton({
-  disabled,
-  onClick,
-  children,
-}: {
-  disabled: boolean;
-  onClick: () => void;
-  children: React.ReactNode;
-}) {
-  return (
-    <button
-      type="button"
-      disabled={disabled}
-      onClick={onClick}
-      className="cursor-pointer border border-line px-4 py-2 text-ink disabled:cursor-default disabled:opacity-60"
-    >
-      {children}
-    </button>
-  );
-}
-
-function TurnButton({
-  label,
-  sign,
+function Turn({
+  side,
   disabled,
   onClick,
 }: {
-  label: string;
-  sign: string;
+  side: "left" | "right";
   disabled: boolean;
   onClick: () => void;
 }) {
+  const left = side === "left";
+  const icon: IconName = left ? "back" : "arrow";
   return (
     <button
       type="button"
-      aria-label={label}
+      aria-label={left ? "Previous page" : "Next page"}
       disabled={disabled}
       onClick={onClick}
-      className="size-11 shrink-0 cursor-pointer border border-line text-lg disabled:cursor-default disabled:opacity-30"
+      className={`${look.card} absolute top-1/2 grid size-12 -translate-y-1/2 cursor-pointer place-items-center rounded-full transition hover:bg-gold disabled:pointer-events-none disabled:opacity-0 ${
+        left ? "-left-3 xl:-left-6" : "-right-3 xl:-right-6"
+      }`}
     >
-      {sign}
+      <Icon name={icon} className="size-5" />
     </button>
   );
 }

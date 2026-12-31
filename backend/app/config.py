@@ -32,6 +32,15 @@ TEXT_MODEL = "openai/gpt-oss-120b"
 VISION_MODEL = "qwen/qwen3.8-27b"
 BACKUP_MODEL = "gemini-3.8-flash"
 
+# The sample wedding on the first screen. It is shown only if this file is in the data folder.
+SAMPLE_FILE = "demo.zip"
+SAMPLE_CREDIT = {
+    "author": "Goutam1962",
+    "author_link": "https://commons.wikimedia.org/wiki/User:Goutam1962",
+    "licence": "CC BY-SA 4.0",
+    "licence_link": "https://creativecommons.org/licenses/by-sa/4.0",
+}
+
 # Clean photos
 SMALL_SIZE = 1024
 SMALL_QUALITY = 90

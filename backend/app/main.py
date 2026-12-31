@@ -2,6 +2,7 @@
 
 import shutil
 import uuid
+import zipfile
 from collections.abc import AsyncIterator, Callable
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager
@@ -18,17 +19,20 @@ from app.chat import ChatEditor
 from app.checks import BadZip, check_zip
 from app.database import Database
 from app.models import (
+    ActionRequest,
     Album,
     AlbumCreated,
     AlbumStatus,
     CeremonyChange,
     ChatAnswer,
     ChatMessage,
+    Credit,
     FaceRef,
     Look,
     NewName,
     Person,
     Photo,
+    Sample,
     SoftPhoto,
 )
 from app.runner import BUILD, PRINT, REVIEW, Runner
@@ -38,6 +42,8 @@ from app.steps.people import name_person, remove_face
 from app.steps.picture import OpenCamera, open_camera
 from app.steps.printing import find_soft_photos
 from app.storage import Storage
+
+PHOTO_ENDINGS = (".jpg", ".jpeg", ".png")
 
 
 class Health(BaseModel):
@@ -81,17 +87,49 @@ def create_app(
         return Health()
 
     @app.post("/albums", status_code=202)
-    def create_album(file: Annotated[UploadFile, File()]) -> AlbumCreated:
+    def create_album(file: Annotated[list[UploadFile], File()]) -> AlbumCreated:
+        """Takes one ZIP, or the photos themselves."""
         album_id = uuid.uuid4().hex[:12]
-        storage.save_upload(album_id, file.file)
+        photos = [item for item in file if (item.filename or "").lower().endswith(PHOTO_ENDINGS)]
+        if len(file) > 1 and len(photos) < len(file):
+            raise HTTPException(400, "Choose one ZIP, or only JPG and PNG photos.")
+        if photos:
+            named = ((item.filename or "photo.jpg", item.file) for item in photos)
+            storage.save_photos_as_upload(album_id, named)
+        else:
+            storage.save_upload(album_id, file[0].file)
+        return start_album(album_id)
+
+    def start_album(album_id: str, credit: Credit | None = None) -> AlbumCreated:
         try:
             check_zip(storage.upload_path(album_id))
         except BadZip as problem:
             shutil.rmtree(storage.upload_path(album_id).parent)
             raise HTTPException(400, str(problem)) from problem
-        database.create_album(album_id)
+        database.create_album(album_id, credit)
         app.state.worker.submit(runner.run, album_id)
         return AlbumCreated(album_id=album_id)
+
+    sample_file = data_dir / config.SAMPLE_FILE
+    sample_credit = Credit(**config.SAMPLE_CREDIT)
+
+    @app.get("/sample")
+    def sample() -> Sample:
+        """The sample wedding, if its photos are on this computer."""
+        if not sample_file.exists():
+            return Sample(photos=0, credit=sample_credit)
+        with zipfile.ZipFile(sample_file) as archive:
+            photos = len(archive.namelist())
+        return Sample(photos=photos, credit=sample_credit, album_id=database.finished_sample())
+
+    @app.post("/sample", status_code=202)
+    def create_sample_album() -> AlbumCreated:
+        if not sample_file.exists():
+            raise HTTPException(404, "The sample photos are not on this computer")
+        album_id = uuid.uuid4().hex[:12]
+        with sample_file.open("rb") as file:
+            storage.save_upload(album_id, file)
+        return start_album(album_id, sample_credit)
 
     @app.get("/albums/{album_id}/status")
     def album_status(album_id: str) -> AlbumStatus:
@@ -250,6 +288,11 @@ def create_app(
     def change_by_typing(album_id: str, message: ChatMessage) -> ChatAnswer:
         finished_album(album_id)
         return chat.answer(album_id, message)
+
+    @app.post("/albums/{album_id}/change")
+    def change_by_clicking(album_id: str, request: ActionRequest) -> ChatAnswer:
+        finished_album(album_id)
+        return chat.change(album_id, request)
 
     @app.post("/albums/{album_id}/undo")
     def undo(album_id: str) -> Album:

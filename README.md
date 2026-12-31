@@ -62,7 +62,7 @@ npm ci
 npm run dev
 ```
 
-Open http://localhost:3000 and upload a ZIP of photos. The art director and the print files need the frontend on port 3000.
+Open http://localhost:3000 and drop in photos, or one ZIP. If the demo photos below are on your computer, one click on "Try a real wedding" makes a sample album. The art director and the print files need the frontend on port 3000.
 
 ## What we measured
 
@@ -100,7 +100,7 @@ The demo uses 41 photos of one real wedding by [Goutam1962](https://commons.wiki
 ```bash
 uv run --project backend python scripts/download_demo_photos.py
 uv run --project backend python scripts/write_photo_times.py
-(cd data/demo_timed && zip -q ../demo.zip *.jpg)  # upload this ZIP
+(cd data/demo_timed && zip -q ../demo.zip *.jpg)  # used by "Try a real wedding", which also shows the credit
 ```
 
 All 41 are large enough for print: no photo in the demo album falls below 150 dots an inch.
