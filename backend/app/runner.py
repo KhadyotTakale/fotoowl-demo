@@ -5,12 +5,16 @@ from collections.abc import Callable
 
 import numpy as np
 
+from app.ai_client import AiClient
 from app.database import Database
-from app.models import Photo
+from app.models import Album, Photo
 from app.steps.ceremony import decide_ceremonies, score_ceremonies
 from app.steps.clean import clean_photos
 from app.steps.embed import Embedder
+from app.steps.faces import FaceFinder
+from app.steps.layout import make_page
 from app.steps.repeats import find_repeats
+from app.steps.story import plan_story
 from app.storage import Storage
 
 log = logging.getLogger(__name__)
@@ -23,26 +27,38 @@ CEREMONY_FIELDS = {
     "needs_review",
 }
 REPEAT_FIELDS = {"repeat_group", "is_spare"}
+BUILD = "build"
 
 
 class Runner:
     def __init__(
-        self, database: Database, storage: Storage, load_embedder: Callable[[], Embedder]
+        self,
+        database: Database,
+        storage: Storage,
+        load_embedder: Callable[[], Embedder],
+        find_faces: FaceFinder,
+        ai: AiClient,
     ) -> None:
         self.database = database
         self.storage = storage
         self.load_embedder = load_embedder
+        self.find_faces = find_faces
+        self.ai = ai
         self.steps: dict[str, Callable[[str], None]] = {
             "clean": self._clean,
             "embed": self._embed,
             "ceremony": self._ceremony,
             "repeats": self._repeats,
+            "faces": self._faces,
         }
 
     def run(self, album_id: str) -> None:
         """Run the steps that are not done yet."""
         status = self.database.status(album_id)
         if status is None:
+            return
+        if status.step == BUILD:  # the app was stopped while building
+            self.build(album_id)
             return
         for name, step in self.steps.items():
             if name in status.done_steps:
@@ -57,6 +73,30 @@ class Runner:
                 return
             self.database.mark_done(album_id, name)
         self.database.set_state(album_id, "ready")
+
+    def build(self, album_id: str) -> None:
+        """Plan the story and lay out the pages. On failure the last good album stays."""
+        self.database.set_state(album_id, "running", step=BUILD)
+        try:
+            self.database.add_version(self._make_album(album_id))
+        except Exception:
+            log.exception("Album %s could not be built", album_id)
+            message = "The album could not be made. Please try again."
+            self.database.set_state(album_id, "failed", step=BUILD, error=message)
+            return
+        self.database.set_state(album_id, "ready")
+
+    def _make_album(self, album_id: str) -> Album:
+        photos = self.database.photos(album_id)
+        by_id = {photo.id: photo for photo in photos}
+        plan, by_ai = plan_story(photos, self.ai)
+        pages, last_template = [], None
+        for number, planned in enumerate(plan.pages, start=1):
+            chosen = [by_id[photo_id] for photo_id in planned.photos]
+            page = make_page(number, planned.ceremony, planned.title, chosen, avoid=last_template)
+            pages.append(page)
+            last_template = page.template
+        return Album(album_id=album_id, planned_by="ai" if by_ai else "rules", pages=pages)
 
     def restart_from(self, album_id: str, step: str) -> None:
         names = list(self.steps)
@@ -96,6 +136,11 @@ class Runner:
     def _repeats(self, album_id: str) -> None:
         photos, vectors = self._photos_and_vectors(album_id)
         self._save(album_id, find_repeats(photos, vectors), REPEAT_FIELDS)
+
+    def _faces(self, album_id: str) -> None:
+        for photo in self.database.photos(album_id):
+            faces = self.find_faces(self.storage.read_small(album_id, photo.id))
+            self.database.update_photo(album_id, photo.id, {"faces": faces})
 
     def _photos_and_vectors(self, album_id: str) -> tuple[list[Photo], np.ndarray]:
         photos = self.database.photos(album_id)

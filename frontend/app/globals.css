@@ -28,3 +28,10 @@ body {
   outline: 2px solid var(--henna);
   outline-offset: 3px;
 }
+
+@keyframes turn {
+  from {
+    opacity: 0;
+    transform: translateX(3%);
+  }
+}

@@ -22,7 +22,7 @@ AI album tools already exist elsewhere, so we do not claim this is a new inventi
 ## What makes it stand out
 
 1. **AI art director:** the AI looks at its own finished page, scores it, fixes it and looks again.
-2. **Change by typing:** "Add an emotional photo with her father" updates the album.
+2. **Change by typing:** "Add a photo of the sacred fire" updates the album.
 3. **Measured results:** we show how often each AI part is right, and what improved.
 4. **Premium look:** it should look like a designer made it, not a template.
 
@@ -39,7 +39,7 @@ We build **one style, Editorial**: large photos, clean text and plenty of white 
 
 ## Scope of the demo
 
-- Open-licence photos from different real weddings, making an album of about 8 pages
+- 41 open-licence photos of one real wedding, making an album of about 8 pages
 - Ceremonies: haldi, mehndi, shaadi, reception, bidaai, other
 - Runs on one Mac for one user
 
@@ -47,4 +47,4 @@ We build **one style, Editorial**: large photos, clean text and plenty of white 
 
 ## Photos
 
-The demo album uses open-licence wedding photos, and the video says so and credits them. They come from different weddings, so the people differ between photos. Accuracy is measured separately on other real photos. See `docs/DATA.md`.
+The demo album uses open-licence wedding photos, and the video says so and credits them. They show one real Bengali wedding, with its haldi and shaadi on the same day. Accuracy is measured separately on other real photos. See `docs/DATA.md`.

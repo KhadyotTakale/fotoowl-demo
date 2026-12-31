@@ -13,11 +13,13 @@ from fastapi.responses import FileResponse
 from pydantic import BaseModel
 
 from app import config
+from app.ai_client import AiClient, Asker, ask_gemini, ask_groq
 from app.checks import BadZip, check_zip
 from app.database import Database
-from app.models import AlbumCreated, AlbumStatus, CeremonyChange, Photo
-from app.runner import Runner
+from app.models import Album, AlbumCreated, AlbumStatus, CeremonyChange, Photo
+from app.runner import BUILD, Runner
 from app.steps.embed import Embedder, load_clip
+from app.steps.faces import FaceFinder, find_faces
 from app.storage import Storage
 
 
@@ -26,12 +28,16 @@ class Health(BaseModel):
 
 
 def create_app(
-    data_dir: Path | None = None, load_embedder: Callable[[], Embedder] = load_clip
+    data_dir: Path | None = None,
+    load_embedder: Callable[[], Embedder] = load_clip,
+    face_finder: FaceFinder = find_faces,
+    askers: tuple[Asker, Asker] = (ask_groq, ask_gemini),
 ) -> FastAPI:
     data_dir = data_dir or config.settings.data_dir
     database = Database(data_dir / "app.db")
     storage = Storage(data_dir)
-    runner = Runner(database, storage, load_embedder)
+    ai = AiClient(database, *askers)
+    runner = Runner(database, storage, load_embedder, face_finder, ai)
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
@@ -78,6 +84,8 @@ def create_app(
         status = find_album(album_id)
         if status.state == "running":
             raise HTTPException(409, "This album is still being processed")
+        if from_step is None and status.step == BUILD:
+            return build(album_id)
         step = from_step or status.step or next(reversed(runner.steps))
         if step not in runner.steps:
             raise HTTPException(422, f"Unknown step. Choose from: {', '.join(runner.steps)}")
@@ -110,6 +118,26 @@ def create_app(
             return database.update_photo(album_id, photo_id, changes)
         except KeyError as error:
             raise HTTPException(404, "Photo not found") from error
+
+    @app.post("/albums/{album_id}/build", status_code=202)
+    def build(album_id: str) -> AlbumStatus:
+        """Plan and lay out the album."""
+        status = find_album(album_id)
+        if status.state == "running":
+            raise HTTPException(409, "This album is still being processed")
+        if len(status.done_steps) < len(runner.steps):
+            raise HTTPException(409, "The photos are not sorted yet")
+        database.set_state(album_id, "running", step=BUILD)
+        app.state.worker.submit(runner.build, album_id)
+        return find_album(album_id)
+
+    @app.get("/albums/{album_id}")
+    def latest_album(album_id: str) -> Album:
+        find_album(album_id)
+        album = database.latest_album(album_id)
+        if album is None:
+            raise HTTPException(404, "This album is not made yet")
+        return album
 
     return app
 

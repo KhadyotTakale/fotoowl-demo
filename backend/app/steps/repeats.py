@@ -7,6 +7,8 @@ from app.models import Photo
 
 
 def are_repeats(first: Photo, second: Photo, similarity: float, places_apart: int) -> bool:
+    if (first.width >= first.height) != (second.width >= second.height):
+        return False  # a tall and a wide version are both useful on a page
     if first.taken_at and second.taken_at:
         seconds = abs((first.taken_at - second.taken_at).total_seconds())
         return similarity >= config.REPEAT_SIMILARITY and seconds <= config.REPEAT_SECONDS

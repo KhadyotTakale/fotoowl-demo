@@ -5,6 +5,8 @@ const STEPS = [
   ["embed", "Looking at every photo"],
   ["ceremony", "Finding the ceremony"],
   ["repeats", "Setting repeats aside"],
+  ["faces", "Finding faces, so none is cut"],
+  ["build", "Planning and laying out the album"],
 ];
 
 export function Progress({
@@ -16,9 +18,13 @@ export function Progress({
 }) {
   return (
     <section className="max-w-xl space-y-6">
-      <h1 className="font-display text-4xl">Sorting your photos</h1>
+      <h1 className="font-display text-4xl">
+        {status.step === "build" ? "Making your album" : "Sorting your photos"}
+      </h1>
       <ol aria-live="polite" className="space-y-3">
-        {STEPS.map(([name, label]) => {
+        {STEPS.filter(
+          ([name]) => name !== "build" || status.step === "build",
+        ).map(([name, label]) => {
           const done = status.done_steps.includes(name);
           const current = status.step === name && !done;
           return (

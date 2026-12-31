@@ -67,3 +67,23 @@ export function photoUrl(albumId: string, photoId: number): string {
 export function messageOf(error: unknown): string {
   return error instanceof Error ? error.message : "Something went wrong.";
 }
+
+export type Box = { x: number; y: number; w: number; h: number };
+
+export type AlbumPage = {
+  page: number;
+  ceremony: Ceremony;
+  title: string;
+  template: string;
+  photos: number[];
+  placements: { photo_id: number; box: Box; crop: Box }[];
+  text: Box;
+  colour: string;
+};
+
+export type Album = {
+  album_id: string;
+  version: number;
+  planned_by: "ai" | "rules";
+  pages: AlbumPage[];
+};

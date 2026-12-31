@@ -20,8 +20,6 @@ Each phase solves one part of the problem and ends with something that works. Do
 
 **How to use this file:** build the tasks in order. After each task, run its check before starting the next one. Tick a task only when its check passes.
 
-**Checks marked "to be updated":** their photo numbers are from the old demo set. Do not run or tick them until `docs/demo_photos.csv` is filled in and the numbers are replaced with real examples from it.
-
 ---
 
 ## Phase 0: Setup
@@ -61,10 +59,10 @@ Each phase solves one part of the problem and ends with something that works. Do
 **Tasks**
 - [x] 1.1 Upload, request checks and cleaning. *Check: a ZIP with one PDF inside keeps the photos and reports the PDF as skipped.*
 - [x] 1.2 Pipeline runner with progress and saved results. *Check: stop the app halfway, restart, and it continues from the last finished step.*
-- [ ] 1.3 Embeddings. *Check (to be updated, old photo numbers): photos 1 and 2 score higher with each other than with photo 34. A second run does not calculate them again.*
+- [ ] 1.3 Embeddings. *Check: photos 1 and 2 score higher with each other than with photo 34. A second run does not calculate them again.*
 - [ ] 1.4 Ceremony detection without the time rule. *Check: show the top two scores for every demo photo.*
-- [ ] 1.5 Time rule for unsure photos. *Check (to be updated, old photo numbers): if photo 5 is unsure, it becomes haldi, and its source says `time`.*
-- [ ] 1.6 Repeats. *Check (to be updated, old photo numbers): photos 1 and 2 are repeats. Photos 3 and 10 are both kept.*
+- [ ] 1.5 Time rule for unsure photos. *Check: every unsure photo taken near confident ones gets their ceremony, and its source says `time`.*
+- [ ] 1.6 Repeats. *Check: photos 1 and 2 are repeats. Photos 17 and 18, a similar scene 7 seconds apart, are not repeats of each other.*
 - [x] 1.7 Results screen: photos grouped by ceremony, unsure ones marked, spares shown under the kept photo, and a way to correct the ceremony. *Check: a correction stays after a re-run.*
 - [ ] 1.8 Compare with `docs/demo_photos.csv` and print what was wrong. *Check: the thresholds are chosen from these results and my first 6 phone photos, and written in the config.*
 
@@ -86,7 +84,7 @@ Each phase solves one part of the problem and ends with something that works. Do
 
 **Tasks**
 - [ ] 2.1 AI client with retry, Gemini backup and answer cache. *Check: the same question twice makes one online request.*
-- [ ] 2.2 Story planner. *Check: the demo photos give a plan that starts with haldi and ends with bidaai.*
+- [ ] 2.2 Story planner. *Check: the demo photos give a plan that starts with haldi and ends with shaadi.*
 - [ ] 2.3 Plan checks and fallback. *Check: a made-up plan with photo 99 is rejected, and two bad plans lead to the simple plan.*
 - [ ] 2.4 Find faces with YuNet and save their positions. *Check: boxes drawn on 5 photos are on the faces.*
 - [ ] 2.5 Design 2 Editorial templates first and show them to me. *Check: I approve the look before the other 4 are made.*
@@ -157,12 +155,12 @@ Each phase solves one part of the problem and ends with something that works. Do
 | People change their mind | Save versions, and allow undo | Code |
 
 **Tasks**
-- [ ] 5.1 Search by meaning. *Check (to be updated, old photo numbers): "emotional hug" returns photo 34 or 36 near the top.*
+- [ ] 5.1 Search by meaning. *Check: "sacred fire" returns photo 33 or 34 near the top.*
 - [ ] 5.2 Message to action. *Check: 10 sample messages give the right action, including one in Marathi.*
-- [ ] 5.3 Chat box that updates only the changed page. *Check: "Add an emotional photo with her father" works.*
+- [ ] 5.3 Chat box that updates only the changed page. *Check: "Add a photo of the sacred fire" works.*
 - [ ] 5.4 Request IDs, versions and undo. *Check: the same request sent twice makes one change, and undo brings the old page back.*
 
-**Try these messages:** "Make the photo with her mother the big one in haldi", "Aai che ajun photo taka", "This page is too crowded", "Add a photo of her brother" (he does not exist, so nothing should change).
+**Try these messages:** "Make the photo of the laughing women the big one in haldi", "Haldi che ajun photo taka", "This page is too crowded", "Add a photo from the reception" (there is none, so nothing should change).
 
 ---
 
@@ -196,7 +194,7 @@ Each phase solves one part of the problem and ends with something that works. Do
 - [ ] 7.1 Print JPGs at 10,800 x 3,600 px. *Check: they match the screen. Note in the README if any demo photo is too small to be sharp at full print size.*
 - [ ] 7.2 README: problem, diagram, how to run, results, weaknesses. *Check: someone else can follow it.*
 - [ ] 7.3 Check the repository and its history for photos and keys. *Check: none are found.*
-- [ ] 7.4 Record the video using the video plan. *Check: it says the demo photos are open-licence photos from different weddings, and credits them.*
+- [ ] 7.4 Record the video using the video plan. *Check: it says the demo photos are open-licence photos of one real wedding, and credits them.*
 
 ---
 

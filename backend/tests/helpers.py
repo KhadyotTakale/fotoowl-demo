@@ -66,5 +66,11 @@ def photo(photo_id: int, time: str | None = None, sharpness: float = 1.0, **scor
         file_name=f"{photo_id}.jpg",
         taken_at=datetime.fromisoformat(f"2026-02-10T{time}") if time else None,
         sharpness=sharpness,
+        width=600,
+        height=400,
         ceremony_scores={name: scores.get(name.value, rest) for name in Ceremony},
     )
+
+
+def no_ai(model: str, system: str, question: str, image: bytes | None) -> str:
+    raise ConnectionError("Tests never go online")

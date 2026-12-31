@@ -43,15 +43,15 @@ MAX_PIXELS = 100_000_000
 # Embeddings
 EMBED_BATCH = 16
 
-# Ceremony. First guesses, to be tuned on labelled photos.
-UNSURE_MARGIN = 0.15
+# Ceremony. Chosen on the 41 demo photos with scripts/compare_demo.py.
+UNSURE_MARGIN = 0.3
 NEIGHBOUR_MINUTES = 10
 CLIP_SCALE = 100.0
 
-# Repeats. First guesses, to be tuned on labelled photos.
-REPEAT_SIMILARITY = 0.95
+# Repeats. Chosen on the 41 demo photos with scripts/compare_demo.py.
+REPEAT_SIMILARITY = 0.89
 REPEAT_SECONDS = 10
-REPEAT_SIMILARITY_NO_TIME = 0.97
+REPEAT_SIMILARITY_NO_TIME = 0.95
 REPEAT_PLACES_NO_TIME = 3
 
 # Faces
@@ -61,22 +61,24 @@ MIN_FACE_SHARE = 0.03  # of the photo's shorter side
 CEREMONY_DESCRIPTIONS: dict[str, list[str]] = {
     "haldi": [
         "a haldi ceremony with yellow turmeric paste on the bride's face",
-        "people putting turmeric paste on the bride or groom before an Indian wedding",
-        "a bride in yellow clothes with marigold flowers at her haldi",
+        "women putting turmeric paste on the bride or groom before an Indian wedding",
+        "a bride in a yellow saree with flower jewellery at her haldi",
+        "women in yellow and orange sarees around the bride at a haldi",
         "a bowl of yellow turmeric paste with marigold flowers",
     ],
     "mehndi": [
-        "henna being drawn on the bride's hands",
-        "a bride showing the mehndi on her palms",
-        "a mehndi ceremony with women and henna designs",
+        "a close-up of henna being drawn on the bride's hands",
+        "a bride showing the dark mehndi designs on her palms",
+        "women having henna put on their hands at a mehndi party",
         "henna cones and mehndi decorations",
     ],
     "shaadi": [
         "an Indian bride and groom sitting under a wedding mandap",
-        "a Hindu wedding couple walking around the sacred fire",
-        "a bride and groom exchanging flower garlands",
-        "a bride in a red wedding saree or lehenga with gold jewellery",
-        "a groom in a sherwani and turban at his wedding",
+        "a Hindu wedding couple at the sacred fire with a priest",
+        "a bride and groom wearing flower garlands at their wedding",
+        "a portrait of an Indian bride in a red saree with gold jewellery",
+        "a groom in a sherwani or dhoti at his wedding",
+        "the groom putting sindoor on the bride",
     ],
     "reception": [
         "an Indian wedding couple standing on a decorated reception stage",
@@ -85,10 +87,10 @@ CEREMONY_DESCRIPTIONS: dict[str, list[str]] = {
         "a couple in evening clothes cutting a wedding cake",
     ],
     "bidaai": [
-        "a bride crying and hugging her parents as she leaves home",
-        "an emotional bidaai farewell after an Indian wedding",
-        "a bride throwing rice over her shoulder as she leaves",
-        "a newly married couple leaving in a car decorated with flowers",
+        "a family crying and hugging as the bride leaves home",
+        "an emotional farewell after an Indian wedding",
+        "throwing rice backwards while leaving the house",
+        "a car decorated with flowers taking the couple away",
     ],
     "other": [
         "a photo of a building, food or a landscape",
@@ -96,3 +98,76 @@ CEREMONY_DESCRIPTIONS: dict[str, list[str]] = {
         "people standing together in everyday clothes",
     ],
 }
+
+# Page pictures
+SCREEN_URL = "http://127.0.0.1:3000"
+PICTURE_WIDTH = 1800
+PICTURE_QUALITY = 85
+PICTURE_TIMEOUT_MS = 20_000
+
+# AI client
+AI_TIMEOUT_SECONDS = 60
+AI_RETRIES = 2
+AI_MAX_TOKENS = 6000
+
+# Story
+ALBUM_PAGES = 8
+MAX_PAGES = 12
+MAX_PHOTOS_ON_PAGE = 4
+MAX_TITLE_LENGTH = 40
+
+STORY_PROMPT = f"""You plan a premium wedding album in the style of a magazine.
+You get a list of photos as text. Decide which photos go together and in what order.
+
+Rules:
+- Make about {ALBUM_PAGES} pages, and never more than {MAX_PAGES}.
+- Each page has 1 to {MAX_PHOTOS_ON_PAGE} photos from one ceremony.
+- The first photo of a page is the big one. Prefer a sharp photo with 1 to 3 faces.
+- Use a photo at most once. You do not have to use every photo.
+- Keep all pages of one ceremony together, in the order the ceremonies are listed.
+- Inside a ceremony, follow the time.
+- Change the number of photos from page to page. Give a strong photo a page of its own.
+- Give each page a short title of at most {MAX_TITLE_LENGTH} characters, in plain warm English.
+  Never invent names, places or relations.
+
+Answer only with JSON in this shape:
+{{"pages": [{{"ceremony": "haldi", "title": "Golden morning", "photos": [3, 1, 4]}}]}}"""
+
+STORY_AGAIN = """Your last plan was refused for these reasons:
+{problems}
+Send the whole corrected plan as JSON."""
+
+# Layout, in inches. One album page is a full spread with the fold in the middle.
+SPREAD_WIDTH = 36.0
+SPREAD_HEIGHT = 12.0
+FOLD_MARGIN = 0.4
+FACE_PADDING = 0.15  # room kept around a face, as a share of the face
+MIN_KEPT = 0.82  # a framed photo is cropped only if this much of it stays
+IDEAL_EMPTY = 0.45
+
+# Art director
+GOOD_SCORE = 8
+MAX_LOOKS = 3
+
+REVIEW_PROMPT = """You are the art director of a premium wedding album in the style of a magazine.
+You see one finished album page. It is a wide spread, and the fold is in the middle.
+White space is wanted. A page must never look crowded.
+
+Give 0, 1 or 2 points for each question. 2 is excellent, 1 is acceptable, 0 is weak. Be strict.
+- strong_main_photo: is the big photo sharp, emotional and worth its size?
+- no_similar_photos: are all photos on the page clearly different from each other?
+- balance_and_space: are sizes and white space balanced, with no tiny or lost photo?
+- matching_light: do the photos match in light and colour?
+- people_visible: are the important people clearly visible?
+
+Then choose the one fix that would help most, using only the photo numbers in the list:
+{"action": "remove_photo", "page": 1, "photo_id": 3}
+{"action": "swap_photo", "page": 1, "photo_id": 3, "new_photo_id": 9}
+{"action": "set_hero", "page": 1, "photo_id": 3}
+{"action": "make_bigger", "page": 1, "photo_id": 3}
+{"action": "simplify_page", "page": 1}
+{"action": "no_action", "reason": "why no fix is needed"}
+
+Answer only with JSON in this shape:
+{"strong_main_photo": 1, "no_similar_photos": 2, "balance_and_space": 1, "matching_light": 2,
+"people_visible": 2, "reason": "one or two short sentences", "fix": {...}}"""

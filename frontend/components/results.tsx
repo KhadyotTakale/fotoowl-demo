@@ -20,11 +20,13 @@ export function Results({
   albumId,
   photos,
   skipped,
+  onMakeAlbum,
   onChange,
 }: {
   albumId: string;
   photos: Photo[];
   skipped: AlbumStatus["skipped"];
+  onMakeAlbum: () => void;
   onChange: (photo: Photo) => void;
 }) {
   const kept = photos.filter((photo) => !photo.is_spare);
@@ -53,6 +55,13 @@ export function Results({
             </ul>
           </details>
         )}
+        <button
+          type="button"
+          onClick={onMakeAlbum}
+          className="mt-3 cursor-pointer bg-ink px-6 py-3 text-paper"
+        >
+          Make the album
+        </button>
       </header>
       {CEREMONIES.map((ceremony) => {
         const group = kept.filter((photo) => photo.ceremony === ceremony);

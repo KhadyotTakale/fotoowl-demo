@@ -40,7 +40,7 @@ Read `docs/PHASES.md` at the start of every session to see which phase is active
 - Never use a service that needs a credit card or could charge money. Ask me first if one seems necessary.
 - Never send original photos to an online AI. Only text details and rendered album pages may be sent to Groq or Gemini.
 - Never invent test results or accuracy numbers. Report only what we measured, with the number of photos used.
-- Never present the open-licence demo photos as our own or as one real wedding, and never show them without credit. Never present results on them as the app's accuracy.
+- Never present the open-licence demo photos as our own, and never show them without credit (see `docs/demo_credits.csv`). Never present results on them as the app's accuracy.
 - Never let the app read `docs/demo_photos.csv` or guess from file names. That file is only for the time script and tests.
 
 ## Commands
@@ -55,6 +55,7 @@ Run these from the project folder.
 | Check every AI model | `uv run --project backend python scripts/check_ai.py photo_with_a_face.jpg` |
 | Start the backend | `cd backend && uv run uvicorn app.main:app --reload` |
 | Start the frontend | `cd frontend && npm run dev`, then open http://localhost:3000 |
+| Download the demo photos | `uv run --project backend python scripts/download_demo_photos.py` |
 | Put times into the demo photos | `uv run --project backend python scripts/write_photo_times.py` |
 | Test the backend | `cd backend && uv run ruff check . ../scripts && uv run ruff format --check . ../scripts && uv run pytest` |
 | Test the frontend | `cd frontend && npm run lint && npm run build` |

@@ -1,12 +1,14 @@
 import time
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from pathlib import Path
 
 import pytest
+from fastapi import FastAPI
 from fastapi.testclient import TestClient
-from helpers import FakeEmbedder, jpg, zip_of
+from helpers import FakeEmbedder, jpg, no_ai, zip_of
 
-from app.main import create_app
+from app.main import create_app as real_app
+from app.models import Box
 
 FILES = {
     "1.jpg": jpg("haldi", "2026:02:10 10:40:00"),
@@ -14,6 +16,11 @@ FILES = {
     "3.jpg": jpg("shaadi", "2026:02:11 19:00:00"),
     "notes.pdf": b"%PDF-1.7",
 }
+
+
+def create_app(folder: Path, load_embedder: Callable) -> FastAPI:
+    face = Box(x=0.4, y=0.3, w=0.2, h=0.3)
+    return real_app(folder, load_embedder, lambda image: [face], (no_ai, no_ai))
 
 
 @pytest.fixture
@@ -118,3 +125,33 @@ def test_bad_requests_are_refused(client: TestClient) -> None:
     assert client.patch(f"{url}/99", json={"ceremony": "haldi"}).status_code == 404
     assert client.patch(f"{url}/1", json={"ceremony": "birthday"}).status_code == 422
     assert client.get(f"{url}/99/image").status_code == 404
+
+
+def test_an_album_is_made_even_without_an_ai(client: TestClient) -> None:
+    album_id = upload(client)
+    wait(client, album_id)
+    assert client.get(f"/albums/{album_id}").status_code == 404
+
+    assert client.post(f"/albums/{album_id}/build").status_code == 202
+    assert wait(client, album_id)["state"] == "ready"
+
+    album = client.get(f"/albums/{album_id}").json()
+    assert (album["version"], album["planned_by"]) == (1, "rules")
+    assert [page["ceremony"] for page in album["pages"]] == ["haldi", "shaadi"]
+    assert all(page["placements"] for page in album["pages"])
+
+
+def test_a_failed_build_keeps_the_last_good_album(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    app = create_app(tmp_path, FakeEmbedder)
+    with TestClient(app) as client:
+        album_id = upload(client)
+        wait(client, album_id)
+        client.post(f"/albums/{album_id}/build")
+        wait(client, album_id)
+        monkeypatch.setattr("app.runner.plan_story", None)
+
+        client.post(f"/albums/{album_id}/build")
+        assert wait(client, album_id)["state"] == "failed"
+        assert client.get(f"/albums/{album_id}").json()["version"] == 1

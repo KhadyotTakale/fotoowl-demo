@@ -1,5 +1,6 @@
 """Step 1. Turn a ZIP into upright photos with a small copy, a time and a sharpness."""
 
+import colorsys
 import zipfile
 from datetime import datetime
 from io import BytesIO
@@ -34,6 +35,20 @@ def read_time(image: Image.Image) -> datetime | None:
 def measure_sharpness(image: Image.Image) -> float:
     grey = np.asarray(image.convert("L"))
     return float(cv2.Laplacian(grey, cv2.CV_64F).var())
+
+
+def main_colour(image: Image.Image) -> str:
+    """A strong colour from the photo, dark enough to read on white paper."""
+    pixels = np.asarray(image.convert("RGB").resize((48, 48)), dtype=float).reshape(-1, 3) / 255
+    hsv = np.array([colorsys.rgb_to_hsv(*pixel) for pixel in pixels])
+    weight = hsv[:, 1] * hsv[:, 2]
+    bins = (hsv[:, 0] * 12).astype(int) % 12
+    strongest = np.bincount(bins, weights=weight, minlength=12).argmax()
+    chosen = bins == strongest
+    hue = float(np.median(hsv[chosen, 0]))
+    saturation = float(np.clip(np.median(hsv[chosen, 1]), 0.35, 0.8))
+    red, green, blue = (round(255 * part) for part in colorsys.hsv_to_rgb(hue, saturation, 0.42))
+    return f"#{red:02x}{green:02x}{blue:02x}"
 
 
 def open_photo(data: bytes) -> tuple[str, datetime | None, Image.Image]:
@@ -81,6 +96,7 @@ def clean_photos(album_id: str, storage: Storage) -> tuple[list[Photo], list[Ski
                     width=small.width,
                     height=small.height,
                     sharpness=measure_sharpness(small),
+                    colour=main_colour(small),
                 )
             )
     if not photos:

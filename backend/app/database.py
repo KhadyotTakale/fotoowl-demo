@@ -6,7 +6,7 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
 
-from app.models import AlbumStatus, Photo, SkippedFile
+from app.models import Album, AlbumStatus, Photo, SkippedFile
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS albums (
@@ -27,6 +27,16 @@ CREATE TABLE IF NOT EXISTS photos (
     id INTEGER NOT NULL,
     details TEXT NOT NULL,
     PRIMARY KEY (album_id, id)
+);
+CREATE TABLE IF NOT EXISTS album_versions (
+    album_id TEXT NOT NULL REFERENCES albums(id),
+    version INTEGER NOT NULL,
+    album TEXT NOT NULL,
+    PRIMARY KEY (album_id, version)
+);
+CREATE TABLE IF NOT EXISTS ai_cache (
+    key TEXT PRIMARY KEY,
+    answer TEXT NOT NULL
 );
 """
 
@@ -138,3 +148,35 @@ class Database:
                 (photo.model_dump_json(), album_id, photo_id),
             )
             return photo
+
+    def add_version(self, album: Album) -> Album:
+        """Save the album as its next version."""
+        with self._open() as db:
+            db.execute("BEGIN IMMEDIATE")
+            last = db.execute(
+                "SELECT MAX(version) AS version FROM album_versions WHERE album_id = ?",
+                (album.album_id,),
+            ).fetchone()["version"]
+            album = album.model_copy(update={"version": (last or 0) + 1})
+            db.execute(
+                "INSERT INTO album_versions VALUES (?, ?, ?)",
+                (album.album_id, album.version, album.model_dump_json()),
+            )
+            return album
+
+    def latest_album(self, album_id: str) -> Album | None:
+        with self._open() as db:
+            row = db.execute(
+                "SELECT album FROM album_versions WHERE album_id = ? ORDER BY version DESC LIMIT 1",
+                (album_id,),
+            ).fetchone()
+        return Album.model_validate_json(row["album"]) if row else None
+
+    def cached_answer(self, key: str) -> str | None:
+        with self._open() as db:
+            row = db.execute("SELECT answer FROM ai_cache WHERE key = ?", (key,)).fetchone()
+        return row["answer"] if row else None
+
+    def cache_answer(self, key: str, answer: str) -> None:
+        with self._open() as db:
+            db.execute("INSERT OR REPLACE INTO ai_cache VALUES (?, ?)", (key, answer))

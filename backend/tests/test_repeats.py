@@ -37,10 +37,15 @@ def test_three_in_a_row_leave_one() -> None:
 
 
 def test_a_missing_time_needs_more_similarity_and_a_close_place() -> None:
-    assert spares([photo(1), photo(2)], alike(0.96)) == []
+    assert spares([photo(1), photo(2)], alike(0.93)) == []
     assert spares([photo(1), photo(2)], alike(0.98)) == [2]
 
     far = [photo(1), photo(2, "11:00:00"), photo(3, "12:00:00"), photo(4, "13:00:00"), photo(5)]
     vectors = np.eye(5)
     vectors[4] = vectors[0]
     assert spares(far, vectors) == []
+
+
+def test_a_tall_and_a_wide_version_are_both_kept() -> None:
+    tall = photo(2, "10:00:03").model_copy(update={"width": 400, "height": 600})
+    assert spares([photo(1, "10:00:00"), tall], alike(0.99)) == []
