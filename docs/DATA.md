@@ -16,7 +16,7 @@ We use different photos for different jobs, because one source cannot do everyth
 - Say in the README and the video that the demo photos are open-licence photos of one real wedding, and credit them. The licence is CC BY-SA 4.0, so share the finished album under the same licence.
 - The people in the demo photos are real. Never invent names, relations or stories about them.
 - Do not use Unsplash or Pexels. Their terms restrict AI and machine learning use.
-- For every open-licence photo, including the demo photos, save the title, author, licence and link: in `docs/demo_credits.csv` for the demo and `credits.csv` for the test photos. Skip photos without an open licence.
+- For every open-licence photo, including the demo photos, save the title, author, licence and link: in `docs/demo_credits.csv` for the demo and `docs/ceremony_photos.csv` for the ceremony test photos. Skip photos without an open licence.
 - The app must never use a file name to guess a ceremony, a person or a repeat.
 
 ## Folders (none of these go into Git)
@@ -28,7 +28,7 @@ data/
   eval/
     repeats/   my phone photos + labels.csv
     faces/     friends' photos + labels.csv
-    ceremony/  Wikimedia Commons photos + labels.csv + credits.csv
+    ceremony/  Wikimedia Commons photos. Labels and credits are in docs/ceremony_photos.csv
   albums/      created by the app
 ```
 

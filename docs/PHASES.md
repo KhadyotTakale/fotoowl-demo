@@ -176,11 +176,11 @@ Each phase solves one part of the problem and ends with something that works. Do
 | The art director judges its own work | Ask people to choose, without telling them which is new |
 
 **Tasks**
-- [ ] 6.1 Collect and label the real photos, with `credits.csv`. *Check: every photo has a label, licence and `wedding_id`.*
-- [ ] 6.2 Measure ceremony detection without training, with the time rule off. *Check: one command prints the results.*
-- [ ] 6.3 Train the small model and compare on the same test photos. *Check: use it only if it is better.*
+- [x] 6.1 Collect and label the real photos, with `credits.csv`. *Check: every photo has a label, licence and `wedding_id`.* (151 photos from 108 weddings, in `docs/ceremony_photos.csv`. A second person still has to check the labels.)
+- [x] 6.2 Measure ceremony detection without training, with the time rule off. *Check: one command prints the results.* (126 of 151.)
+- [x] 6.3 Train the small model and compare on the same test photos. *Check: use it only if it is better.* (124 of 151, so it is not used.)
 - [ ] 6.4 Measure repeats on new phone photos and faces on friends' photos. *Check: the first 6 phone photos are left out, because we used them to choose the thresholds.*
-- [ ] 6.5 Test 20 typed messages against the correct action.
+- [x] 6.5 Test 20 typed messages against the correct action. (20 of 20, but the wording was improved on these messages, so it is not an accuracy number.)
 - [ ] 6.6 Art director test: show at least 5 people the before and after pages in mixed order. *Check: count which one they prefer.*
 - [ ] 6.7 Results page. *Check: every number shows how many photos, pages or people are behind it.*
 

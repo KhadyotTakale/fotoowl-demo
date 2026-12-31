@@ -66,6 +66,28 @@ Open http://localhost:3000 and drop in photos, or one ZIP. If the demo photos be
 
 ## What we measured
 
+### Finding the ceremony, on photos the app had never seen
+
+151 open-licence photos from 108 weddings, each looked at alone, without the time rule. None is from the demo wedding or was used to choose a setting. One person labelled them, using the picture and its title.
+
+| Ceremony | Found | Right when the app says it |
+|---|---|---|
+| Mehndi | 29 of 29 | 29 of 34 |
+| Shaadi | 75 of 77 | 75 of 93 |
+| Haldi | 22 of 43 | 22 of 23 |
+| Bidaai | 0 of 2, too few to judge | |
+| Reception | no photos found | |
+| **All** | **126 of 151 (83%)** | |
+
+- With other weddings, the result would probably be between 76% and 90%.
+- Haldi is the weak point: 16 of the 21 missed photos were called shaadi.
+- The app asks the user to check a photo when it is unsure, but it was sure about 21 of its 25 mistakes.
+- We also trained a small model on the same photos, tested only on weddings it had not seen. It got 124 of 151 (82%), so the app does not use it.
+
+`scripts/download_test_photos.py` gets the photos listed in `docs/ceremony_photos.csv`, with their authors and licences, and `scripts/measure_ceremony.py` prints these numbers.
+
+### On the demo photos
+
 On the 41 demo photos. **These photos were also used to choose the settings, so this is not the accuracy of the app.**
 
 | What | Result |
@@ -78,7 +100,8 @@ On the 41 demo photos. **These photos were also used to choose the settings, so 
 
 ## Known weaknesses
 
-- Only one wedding has been tried, with two ceremonies: haldi and shaadi.
+- Haldi photos are often taken for shaadi. The user can correct them with one click.
+- Whole albums were tried with one wedding only, with two ceremonies: haldi and shaadi.
 - Very similar photos are missed when they fall just under the limit, so two can land on one page.
 - Only faces that YuNet finds are protected from being cut.
 - The art director's score is an AI's opinion, not proof that a page is better.

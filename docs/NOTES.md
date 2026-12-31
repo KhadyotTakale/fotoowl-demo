@@ -139,3 +139,19 @@ The one wrong photo is number 5, a haldi portrait from the side. The app is conf
 - **What we fixed:** a refresh during long work showed an empty page, uploads waited for the art director, the home page did not list your albums, updating the album replaced your page changes without a warning, some errors were hidden or did not help, and a typed change could be lost when the album was rebuilt at the same moment.
 - **How a lost change is prevented:** a change is saved only if the album is still the version it was made from. If not, the app says so and asks you to try again. This is called optimistic locking.
 - **Still open:** no HEIC photos, no way to delete an album, and on a phone the album is small and does not react to a swipe.
+
+## Phase 6: Accuracy
+
+- **What:** 151 labelled photos from 108 weddings, none used to choose a setting. The app was right on 126 (83%).
+- **Why new photos:** the demo photos helped us choose the settings. A test on them only shows that we chose well for them.
+- **Precision and recall, with haldi:** recall is how many of the haldi photos were found: 22 of 43. Precision is how often "haldi" was right when the app said it: 22 of 23. So the app rarely says haldi wrongly, but it misses half of them.
+- **Transfer learning:** we kept OpenCLIP as it is, and trained only a small model (logistic regression) on its 512 numbers. It got 124 of 151 (82%). It found more haldi (31) but fewer shaadi (65), so it was not better, and we do not use it.
+- **Why whole weddings are kept apart:** photos of one wedding have the same people, clothes and light. If some were used for training and others for testing, the model could recognise the wedding and not the ceremony, and the result would look too good.
+- **Why a range:** we picked weddings at random again and again and measured each time. The result is probably between 76% and 90% for other weddings, so 83% against 82% is no real difference.
+- **Where it fails:**
+  - 16 haldi photos were called shaadi. 10 of them are gaye holud, the haldi of Bengal and Bangladesh. In most of the 16, hardly any turmeric can be seen.
+  - The app was sure about 21 of its 25 mistakes, so "Please check" does not catch most of them.
+  - Reception and bidaai are not tested: we found 0 and 2 photos.
+  - One person made the labels and could read the titles, and many mehndi photos are close-ups of hands, which are easy.
+- **What we did not do:** change the descriptions after seeing these mistakes. Then this would no longer be a fair test. That needs new photos.
+
