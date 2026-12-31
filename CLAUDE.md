@@ -1,0 +1,48 @@
+# AI Wedding Album Maker
+
+Turns a couple's chosen wedding photos into a premium album arranged by ceremony. An AI art director improves the pages, and the user can change the album by typing.
+
+This is a portfolio demo. It runs on a MacBook Air M5 (16 GB) and is shown in a 2-minute video. It must cost nothing to run.
+
+## Read before working
+
+- `docs/PROJECT.md`: what we are building, for whom, and what is out of scope
+- `docs/ARCHITECTURE.md`: tech stack, AI pipeline, data formats, rules and design decisions
+- `docs/PHASES.md`: each phase broken into small problems and tasks, with progress
+- `docs/DATA.md`: which photos we use for the demo and for testing, and the rules for them
+
+Read `docs/PHASES.md` at the start of every session to see which phase is active. Then tell me in two or three lines what is done and what comes next.
+
+## The main rule
+
+**AI understands and suggests. Code decides and changes.**
+
+- AI output never reaches the album, database or screen without a Pydantic check and a rules check.
+- An LLM never writes layout, HTML, CSS or coordinates. It only picks from a fixed list of actions.
+- If an AI call fails or gives a bad answer, the last good album stays as it is.
+
+## Code rules
+
+- Backend: Python 3.11 or newer, FastAPI, type hints, Pydantic models for all inputs and outputs.
+- Frontend: Next.js (App Router), TypeScript, Tailwind CSS.
+- Keep each AI step in its own module with one clear input and output, so it can be run and tested alone.
+- Put model names, prompts and thresholds in one config file. Never scatter them through the code.
+- Save the result of every slow step. Re-running an album must reuse saved results.
+- Tests must not call Groq or Gemini. Use saved sample answers.
+- All photo saving and reading goes through one storage module. No other code opens photo files directly.
+- Prefer simple code. Do not add LangChain, a vector database, Docker or PostgreSQL.
+
+## Never do these
+
+- Never commit photos, `.env`, model files or the database. Add them to `.gitignore` in phase 0.
+- Never print or log API keys.
+- Never change or delete original photos. Work on copies.
+- Never use a service that needs a credit card or could charge money. Ask me first if one seems necessary.
+- Never send original photos to an online AI. Only text details and rendered album pages may be sent to Groq or Gemini.
+- Never invent test results or accuracy numbers. Report only what we measured, with the number of photos used.
+- Never present the open-licence demo photos as our own or as one real wedding, and never show them without credit. Never present results on them as the app's accuracy.
+- Never let the app read `docs/demo_photos.csv` or guess from file names. That file is only for the time script and tests.
+
+## Commands
+
+Fill this in during phase 0: how to start the backend, start the frontend, run tests and process a sample album.

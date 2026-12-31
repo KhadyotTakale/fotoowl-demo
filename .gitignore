@@ -1,0 +1,47 @@
+# Secrets: only the empty template is shared
+.env
+.env.*
+!.env.example
+
+# Photos, albums and the database
+/data/
+*.jpg
+*.jpeg
+*.heic
+*.zip
+*.db
+*.db-*
+*.sqlite
+*.sqlite3
+/frontend/public/album/
+
+# AI model files
+/models/
+*.onnx
+*.pt
+*.pth
+*.safetensors
+*.npy
+*.npz
+
+# Python
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+.coverage
+
+# Node and Next.js
+node_modules/
+.next/
+out/
+*.tsbuildinfo
+.vercel/
+
+# Mac, editors and personal Claude settings
+.DS_Store
+.idea/
+.vscode/
+.claude/settings.local.json
+CLAUDE.local.md

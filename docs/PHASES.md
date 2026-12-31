@@ -1,0 +1,223 @@
+# Phases
+
+Each phase solves one part of the problem and ends with something that works. Do them in order, one at a time.
+
+**Active phase: 0**
+
+| Phase | Problem it solves | Status |
+|---|---|---|
+| 0. Setup | Nothing runs yet | [ ] |
+| 1. Understand photos | The app has photos but does not know what is in them | [ ] |
+| 2. First album | Sorted photos are still not an album | [ ] |
+| 3. Know the people | The app does not know who the mother is | [ ] |
+| 4. Art director | Some pages look weak | [ ] |
+| 5. Change by typing | The family wants changes | [ ] |
+| 6. Prove it | "It works well" is not proof | [ ] |
+| 7. Print and video | Nobody outside this laptop has seen it | [ ] |
+| 8. Deploy (optional) | People cannot try it themselves | [ ] |
+
+**If time is short:** phases 0, 1, 2, 4 and 5, plus the video from phase 7.
+
+**How to use this file:** build the tasks in order. After each task, run its check before starting the next one. Tick a task only when its check passes.
+
+**Checks marked "to be updated":** their photo numbers are from the old demo set. Do not run or tick them until `docs/demo_photos.csv` is filled in and the numbers are replaced with real examples from it.
+
+---
+
+## Phase 0: Setup
+
+**Big problem:** we need a frontend, a backend and five AI models working on one Mac.
+
+| Smaller problem | Solution |
+|---|---|
+| Two programs must talk | Next.js calls FastAPI |
+| Keys and photos could leak | `.env` and `data/` stay out of Git |
+| Settings get scattered | One config file |
+| AI models may not load | One check script tests each of them |
+
+**Tasks**
+- [x] 0.1 Create the folders from `docs/ARCHITECTURE.md`, `.gitignore` and `.env.example`. *Check: `git status` shows no photos, keys or model files.*
+- [ ] 0.2 Start FastAPI and Next.js. *Check: the web page shows "Backend connected".*
+- [ ] 0.3 Create the config file for models, prompts and thresholds, and the storage module. *Check: a test saves a small image and reads it back.*
+- [ ] 0.4 Download the YuNet and SFace files with a script. *Check: a test photo gives at least one face.*
+- [ ] 0.5 Write the AI check script. *Check: it passes for OpenCLIP, YuNet, SFace, GPT-OSS and Qwen, and prints the current free limits if they can be read.*
+- [ ] 0.6 Write the script that puts times into the demo photos from `docs/demo_photos.csv`. *Check: a photo shows the right time, and a blank time stays blank.*
+- [ ] 0.7 Fill in the commands section of `CLAUDE.md`. *Check: following it from the start works.*
+
+---
+
+## Phase 1: Understand the photos
+
+**Big problem:** a ZIP is only a pile of files. The app must find out what each photo shows.
+
+| Smaller problem | Solution | Type |
+|---|---|---|
+| Files may be broken, sideways or huge | Check, turn upright, make a small copy | Code |
+| A computer cannot compare scenes | Turn each photo into 512 numbers | AI |
+| Which ceremony is it? | Compare the photo's numbers with descriptions | AI |
+| Some photos give no clue | Use photos taken around the same time | Code |
+| Many photos are almost the same | Similar numbers and close in time | Code |
+
+**Tasks**
+- [ ] 1.1 Upload, request checks and cleaning. *Check: a ZIP with one PDF inside keeps the photos and reports the PDF as skipped.*
+- [ ] 1.2 Pipeline runner with progress and saved results. *Check: stop the app halfway, restart, and it continues from the last finished step.*
+- [ ] 1.3 Embeddings. *Check (to be updated, old photo numbers): photos 1 and 2 score higher with each other than with photo 34. A second run does not calculate them again.*
+- [ ] 1.4 Ceremony detection without the time rule. *Check: show the top two scores for every demo photo.*
+- [ ] 1.5 Time rule for unsure photos. *Check (to be updated, old photo numbers): if photo 5 is unsure, it becomes haldi, and its source says `time`.*
+- [ ] 1.6 Repeats. *Check (to be updated, old photo numbers): photos 1 and 2 are repeats. Photos 3 and 10 are both kept.*
+- [ ] 1.7 Results screen: photos grouped by ceremony, unsure ones marked, spares shown under the kept photo, and a way to correct the ceremony. *Check: a correction stays after a re-run.*
+- [ ] 1.8 Compare with `docs/demo_photos.csv` and print what was wrong. *Check: the thresholds are chosen from these results and my first 6 phone photos, and written in the config.*
+
+**Tests:** missing time, unsure photo with and without a confident neighbour, similar but far apart in time, close in time but different, three repeats in a row, bad ZIP.
+
+---
+
+## Phase 2: First album
+
+**Big problem:** sorted photos are not a story, and a page can easily look crowded or cut someone's face.
+
+| Smaller problem | Solution | Type |
+|---|---|---|
+| Which photos go together, in what order? | The LLM reads photo details and suggests a plan | AI |
+| The LLM can make mistakes | Pydantic and rules check the plan | Code |
+| Groq may be down or at its limit | Wait, retry, use Gemini, then a simple plan in time order | Code |
+| Faces can be cut or land on the fold | Find faces, and reject templates that harm them | AI + code |
+| It must look premium | A few carefully designed templates | Design |
+
+**Tasks**
+- [ ] 2.1 AI client with retry, Gemini backup and answer cache. *Check: the same question twice makes one online request.*
+- [ ] 2.2 Story planner. *Check: the demo photos give a plan that starts with haldi and ends with bidaai.*
+- [ ] 2.3 Plan checks and fallback. *Check: a made-up plan with photo 99 is rejected, and two bad plans lead to the simple plan.*
+- [ ] 2.4 Find faces with YuNet and save their positions. *Check: boxes drawn on 5 photos are on the faces.*
+- [ ] 2.5 Design 2 Editorial templates first and show them to me. *Check: I approve the look before the other 4 are made.*
+- [ ] 2.6 Layout engine. *Check: no face is cut or on the fold on any demo page.*
+- [ ] 2.7 Page-turning album on the screen. *Check: every page opens, and it looks right on the laptop.*
+
+**Note:** names come in phase 3. Until then, the LLM gets the number of faces and not who they are.
+
+**Tests:** photo used twice, spare used, 5 photos on a page, photo with no faces, all templates rejected.
+
+---
+
+## Phase 3: Know the people
+
+**Big problem:** the app sees faces but does not know that two faces are the same person.
+
+| Smaller problem | Solution | Type |
+|---|---|---|
+| Compare faces | Turn each face into 128 numbers | AI |
+| We do not know how many people there are | DBSCAN finds the groups by itself | Code |
+| The app cannot know names | The user names each group once | You |
+| Groups can be wrong | Merge groups or remove a face | You |
+
+**Tasks**
+- [ ] 3.1 Face numbers with SFace. *Check: two photos of the bride score higher than the bride and her mother.*
+- [ ] 3.2 Group faces with DBSCAN. *Check: show every group, and list any that mix two people.*
+- [ ] 3.3 People screen: name, merge and remove. *Check: naming one group "mother" adds her to all its photos.*
+- [ ] 3.4 Use names in the story plan. *Check: the text sent to the LLM contains names.*
+
+**Tests:** face that matches nobody, merge keeps all photos, names stay after a re-run.
+
+---
+
+## Phase 4: AI art director
+
+**Big problem:** a page can follow every rule and still look weak.
+
+| Smaller problem | Solution | Type |
+|---|---|---|
+| The AI cannot see a web page | Playwright takes a picture of it | Code |
+| "Looks good" is vague | Five fixed questions, 0 to 2 points each | AI |
+| The AI could break the design | It picks one fix from the allowed list | AI + code |
+| A fix can make it worse | Keep the best version | Code |
+| It could go on forever | Stop at 8 points, after 3 looks, or when a fix does not help | Code |
+
+**Tasks**
+- [ ] 4.1 `apply_action` for all allowed actions. *Check: tests cover every action, and the original album is never changed.*
+- [ ] 4.2 Page picture. *Check: the picture matches the screen.*
+- [ ] 4.3 Qwen scores one page. *Check: a page made badly on purpose scores lower than a good one.*
+- [ ] 4.4 LangGraph loop with the stop rules. *Check: it always stops within 3 looks, also when Qwen gives a bad answer.*
+- [ ] 4.5 Run it on all pages and save the page reviews. *Check: every look has a score, a reason and a picture.*
+- [ ] 4.6 Before and after view. *Check: at least one page is clearly better to my eye.*
+
+**Tests:** worse page is thrown away, repeated fix is refused, Qwen fails and the original page stays.
+
+---
+
+## Phase 5: Change by typing
+
+**Big problem:** people ask for the same thing in many ways and languages.
+
+| Smaller problem | Solution | Type |
+|---|---|---|
+| Understand the message | The LLM turns it into one allowed action | AI |
+| Find "an emotional photo" with no such tag | Compare the words with the photo embeddings | AI |
+| Impossible requests | Change nothing and explain | Code |
+| Double clicks | A `request_id` for each message | Code |
+| People change their mind | Save versions, and allow undo | Code |
+
+**Tasks**
+- [ ] 5.1 Search by meaning. *Check (to be updated, old photo numbers): "emotional hug" returns photo 34 or 36 near the top.*
+- [ ] 5.2 Message to action. *Check: 10 sample messages give the right action, including one in Marathi.*
+- [ ] 5.3 Chat box that updates only the changed page. *Check: "Add an emotional photo with her father" works.*
+- [ ] 5.4 Request IDs, versions and undo. *Check: the same request sent twice makes one change, and undo brings the old page back.*
+
+**Try these messages:** "Make the photo with her mother the big one in haldi", "Aai che ajun photo taka", "This page is too crowded", "Add a photo of her brother" (he does not exist, so nothing should change).
+
+---
+
+## Phase 6: Prove it
+
+**Big problem:** we picked the demo photos ourselves and used them to choose the thresholds, so doing well on them proves little.
+
+| Smaller problem | Solution |
+|---|---|
+| Demo photos were used to choose the thresholds | Test on other real photos (see `docs/DATA.md`) |
+| OpenCLIP was not made for Indian ceremonies | Train a small model on top of it |
+| Photos from one wedding look alike | Test on weddings not used in training |
+| The art director judges its own work | Ask people to choose, without telling them which is new |
+
+**Tasks**
+- [ ] 6.1 Collect and label the real photos, with `credits.csv`. *Check: every photo has a label, licence and `wedding_id`.*
+- [ ] 6.2 Measure ceremony detection without training, with the time rule off. *Check: one command prints the results.*
+- [ ] 6.3 Train the small model and compare on the same test photos. *Check: use it only if it is better.*
+- [ ] 6.4 Measure repeats on new phone photos and faces on friends' photos. *Check: the first 6 phone photos are left out, because we used them to choose the thresholds.*
+- [ ] 6.5 Test 20 typed messages against the correct action.
+- [ ] 6.6 Art director test: show at least 5 people the before and after pages in mixed order. *Check: count which one they prefer.*
+- [ ] 6.7 Results page. *Check: every number shows how many photos, pages or people are behind it.*
+
+---
+
+## Phase 7: Print and video
+
+**Big problem:** a viewer must understand the project in 2 minutes.
+
+**Tasks**
+- [ ] 7.1 Print JPGs at 10,800 x 3,600 px. *Check: they match the screen. Note in the README if any demo photo is too small to be sharp at full print size.*
+- [ ] 7.2 README: problem, diagram, how to run, results, weaknesses. *Check: someone else can follow it.*
+- [ ] 7.3 Check the repository and its history for photos and keys. *Check: none are found.*
+- [ ] 7.4 Record the video using the video plan. *Check: it says the demo photos are open-licence photos from different weddings, and credits them.*
+
+---
+
+## Phase 8: Deploy (optional)
+
+Only after the video is finished. Use only free plans that need no credit card. If a service asks for a card, stop and tell me.
+
+**Big problem:** free servers are small, sleep when idle and lose saved files.
+
+| Smaller problem | Solution |
+|---|---|
+| Photo AI is too big for a free server | Process the sample album on the Mac. No uploads on the live link |
+| Photos need a place online | Small web copies in the Next.js `public` folder, on Vercel |
+| The server loses its files | The visitor's browser keeps their changes |
+| Search needs OpenCLIP's text half | Put only that part on Render, compressed. Test that it fits in 512 MB |
+| The server sleeps | The album opens from Vercel while the chat wakes up |
+| Visitors could use up the free AI limit | About 10 changes for each visitor |
+
+**Tasks**
+- [ ] 8.1 Export the sample album: web copies, `photos.json`, `album.json` and embeddings.
+- [ ] 8.2 Make the chat work without SQLite, by sending the album with each message.
+- [ ] 8.3 Test the compressed text model's memory use on the Mac first. *Check: the whole backend stays under 512 MB. If not, deploy the album without chat.*
+- [ ] 8.4 Deploy with the Vercel command line, so the photos do not go into Git, and put FastAPI on Render.
+- [ ] 8.5 Say on the page that it is a sample album with open-licence photos, and credit each one with its author, licence and link.
