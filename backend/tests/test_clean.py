@@ -44,6 +44,17 @@ def test_turns_photos_upright_and_shrinks_them(storage: Storage) -> None:
     assert storage.original_file("a1", 1) == (buffer.getvalue(), "image/jpeg")
 
 
+def test_a_photo_that_cannot_be_saved_stops_the_step(
+    storage: Storage, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def full(*_: object) -> None:
+        raise OSError("The storage is full")
+
+    monkeypatch.setattr(storage, "save_original", full)
+    with pytest.raises(OSError, match="full"):
+        clean(storage, {"1.jpg": jpg()})
+
+
 def test_a_zip_without_photos_fails(storage: Storage) -> None:
     with pytest.raises(ValueError, match="could be opened"):
         clean(storage, {"list.pdf": b"%PDF"})

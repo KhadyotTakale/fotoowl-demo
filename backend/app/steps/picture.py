@@ -48,7 +48,7 @@ def open_camera(album_id: str, for_print: bool = False) -> Iterator[TakePicture]
                 address = f"**/api/albums/{album_id}"
                 tab.unroute(address)
                 tab.route(address, answer)
-                tab.goto(f"{config.SCREEN_URL}/print/{album_id}/{page.page}{photos}")
+                tab.goto(f"{config.settings.screen_url}/print/{album_id}/{page.page}{photos}")
                 tab.wait_for_function(READY)
                 return tab.locator("[data-page]").screenshot(type="jpeg", quality=quality)
 

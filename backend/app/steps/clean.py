@@ -2,6 +2,7 @@
 
 import colorsys
 import zipfile
+from concurrent.futures import Future, ThreadPoolExecutor
 from datetime import datetime
 from io import BytesIO
 from pathlib import PurePosixPath
@@ -76,7 +77,12 @@ def open_photo(data: bytes) -> tuple[str, datetime | None, Image.Image]:
 def clean_photos(album_id: str, storage: Storage) -> tuple[list[Photo], list[SkippedFile]]:
     photos: list[Photo] = []
     skipped: list[SkippedFile] = []
-    with storage.open_upload(album_id) as file, zipfile.ZipFile(file) as archive:
+    saving: list[Future] = []
+    with (
+        ThreadPoolExecutor(config.SAVE_AT_ONCE) as savers,
+        storage.open_upload(album_id) as file,
+        zipfile.ZipFile(file) as archive,
+    ):
         names = [item.filename for item in archive.infolist() if not item.is_dir()]
         for name in sorted(name for name in names if not is_hidden(name)):
             file_name = PurePosixPath(name).name
@@ -90,8 +96,11 @@ def clean_photos(album_id: str, storage: Storage) -> tuple[list[Photo], list[Ski
                 skipped.append(SkippedFile(file_name=file_name, reason="Cannot be unpacked"))
                 continue
             photo_id = len(photos) + 1
-            storage.save_original(album_id, photo_id, suffix, data)
-            storage.save_small(album_id, photo_id, small)
+            # Saving is waiting for the network, so the next photo does not wait for it.
+            saving += [
+                savers.submit(storage.save_original, album_id, photo_id, suffix, data),
+                savers.submit(storage.save_small, album_id, photo_id, small),
+            ]
             photos.append(
                 Photo(
                     id=photo_id,
@@ -103,6 +112,8 @@ def clean_photos(album_id: str, storage: Storage) -> tuple[list[Photo], list[Ski
                     colour=main_colour(small),
                 )
             )
+    for saved in saving:
+        saved.result()  # an error while saving stops the step
     if not photos:
         raise NoPhotos("None of these photos could be opened. They may be broken.")
     return photos, skipped

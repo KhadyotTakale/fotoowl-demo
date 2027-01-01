@@ -1,8 +1,71 @@
-# Everything the app needs besides its own code. Start it with: docker compose up -d --wait
+# Only what the app needs besides its own code:  docker compose up -d --wait
+# Everything, with the app itself:               docker compose --profile app up -d --build --wait
+#
 # The passwords are for this laptop only. Every port is open to this computer and nobody else.
 name: wedding-album
 
+x-backend: &backend
+  profiles: [app]
+  image: wedding-album-backend
+  build:
+    context: .
+    dockerfile: backend/Dockerfile
+  env_file: [{path: .env, required: false}]
+  environment: &settings
+    DATABASE_URL: postgresql+psycopg://album:album@postgres:5432/album
+    REDIS_URL: redis://redis:6379/0
+    S3_ENDPOINT: http://s3:8333
+    SCREEN_URL: http://website:3000
+    METRICS_HOST: 0.0.0.0
+  volumes: ["./models:/srv/models", "./data:/srv/data:ro"]
+  depends_on: &ready
+    prepare: {condition: service_completed_successfully}
+
+x-worker: &worker
+  <<: *backend
+  environment: {<<: *settings, METRICS_PORT: 9100}
+  healthcheck:
+    test: python -c "import urllib.request as r; r.urlopen('http://127.0.0.1:9100/metrics')"
+    interval: 5s
+    retries: 30
+
 services:
+  # Runs once: gets the AI models, updates the tables and makes the bucket.
+  prepare:
+    <<: *backend
+    command: sh -c "python ../scripts/download_models.py && python -m app.prepare"
+    depends_on:
+      postgres: {condition: service_healthy}
+      redis: {condition: service_healthy}
+      s3: {condition: service_healthy}
+
+  api:
+    <<: *backend
+    ports: ["127.0.0.1:8000:8000"]
+    healthcheck:
+      test: python -c "import urllib.request as r; r.urlopen('http://127.0.0.1:8000/health/ready')"
+      interval: 5s
+      retries: 30
+
+  photo-worker:
+    <<: *worker
+    command: celery -A app.worker worker --pool solo --queues photos --hostname photos@%h
+
+  review-worker:
+    <<: *worker
+    command: celery -A app.worker worker --pool solo --queues review --hostname review@%h
+
+  website:
+    profiles: [app]
+    image: wedding-album-website
+    build:
+      context: .
+      dockerfile: frontend/Dockerfile
+      args: {BACKEND_URL: "http://api:8000"}
+    ports: ["127.0.0.1:3000:3000"]
+    depends_on:
+      api: {condition: service_healthy}
+
   postgres:
     image: pgvector/pgvector:0.8.7-pg17
     environment:

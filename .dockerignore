@@ -1,0 +1,20 @@
+# Only code goes into the images. Never keys, photos or models.
+*
+!backend/app
+!backend/migrations
+!backend/alembic.ini
+!backend/pyproject.toml
+!backend/uv.lock
+!scripts/download_models.py
+!frontend/app
+!frontend/components
+!frontend/lib
+!frontend/public
+!frontend/*.json
+!frontend/*.ts
+!frontend/*.mjs
+**/__pycache__
+**/*.jpg
+**/*.zip
+**/.DS_Store
+**/*.tsbuildinfo

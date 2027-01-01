@@ -26,6 +26,22 @@ flowchart TD
     H --> L[Print JPGs, 36 x 12 inches at 300 dpi]
 ```
 
+The parts that run:
+
+```mermaid
+flowchart LR
+    W[Website: Next.js] --> A[API: FastAPI]
+    A -->|job: album ID| Q[(Redis queues)]
+    Q --> P[Photo worker: OpenCLIP, faces, layout, print]
+    Q --> R[Review worker: art director]
+    A --> D[(PostgreSQL with pgvector)]
+    A --> S[(S3 storage)]
+    P --> D & S
+    R --> D & S
+```
+
+The API never does long work itself, so the screens stay fast and workers can be added. If a worker stops, another one continues from the last finished step.
+
 | Part | Built with |
 |---|---|
 | Screens | Next.js, TypeScript, Tailwind CSS |
@@ -68,6 +84,12 @@ uv run celery -A app.worker worker --pool solo --queues review --hostname review
 cd frontend
 npm ci
 npm run dev
+```
+
+**Or run everything in Docker**, without uv and Node.js. Stop the four programs above first, because both ways use the same ports. Sorting the photos is slower on a Mac, because Docker cannot use its graphics chip:
+
+```bash
+docker compose --profile app up -d --build --wait
 ```
 
 Open http://localhost:3000 and drop in photos, or one ZIP. If the demo photos below are on your computer, one click on "Try a real wedding" makes a sample album. The art director and the print files need the frontend on port 3000.
@@ -115,6 +137,12 @@ On the 41 demo photos. **These photos were also used to choose the settings, so 
 - The art director's score is an AI's opinion, not proof that a page is better.
 - iPhone HEIC photos do not work yet, and an album cannot be deleted in the app.
 - The app knows only the people the user named, and a person seen in just one photo cannot be named.
+
+## Before real users
+
+It has run on one laptop only. A real product also needs login and an owner for each album, limits for each user, backups, alarms on the metrics, and a test with many users at once.
+
+On AWS, the parts would be RDS, S3, ElastiCache and containers, with CloudWatch for logs and metrics.
 
 ## Check the code
 

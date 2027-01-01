@@ -12,17 +12,17 @@ How each part works, why it was built this way and where it fails.
 
 ### Storage module
 - **What:** the only code that reads and writes photo files.
-- **Why this:** originals are protected in one place, and moving to cloud storage would change one file.
-- **How:** an original is written to a temporary file and then linked into place. Linking fails if the original already exists, so it cannot be overwritten.
-- **Where it fails:** it works on one computer only.
+- **Why this:** originals are protected in one place. It also made moving from a folder to S3 much easier, see phase 9.
+- **How:** an original is saved with the condition "only if there is nothing with this name yet". The S3 server checks it, so an original cannot be overwritten, even by two workers at the same moment.
+- **Where it fails:** every photo goes through our API on its way to the browser. With many users, S3 should send it directly, through a link that works for a short time.
 
 ## Phase 1: Understand the photos
 
 ### Pipeline runner
 - **What:** runs clean, embed, ceremony and repeats in order.
-- **Why this:** plain Python is enough for steps that always run in the same order. We did not use LangChain or a job queue.
-- **How:** each finished step is saved in SQLite. When the app starts, unfinished albums continue from the first step that is not done.
-- **Where it fails:** albums are processed one at a time.
+- **Why this:** plain Python is enough for steps that always run in the same order. We did not use LangChain.
+- **How:** each finished step is saved in PostgreSQL. A stopped album continues from the first step that is not done. Who runs it, and when, is decided by the queue, see phase 9.
+- **Where it fails:** each worker does one album at a time. More albums at once need more workers.
 
 ### Embeddings
 - **What:** OpenCLIP turns each photo into 512 numbers. Photos with similar content get similar numbers.
@@ -111,7 +111,7 @@ The one wrong photo is number 5, a haldi portrait from the side. The app is conf
   - SFace turns each face of at least 45 pixels into 128 numbers. Two faces are close when their cosine distance is at most 0.45.
   - DBSCAN joins faces through chains: A is close to B, and B is close to C, so all three are one person. A face close to nobody stays alone.
   - Two groups with the same name become one. This is how the user joins a person who was split.
-- **Why face numbers and photo numbers are never mixed:** OpenCLIP describes the scene and SFace describes the face. They come from different models, so comparing them means nothing. They are saved in separate files.
+- **Why face numbers and photo numbers are never mixed:** OpenCLIP describes the scene and SFace describes the face. They come from different models, so comparing them means nothing. They are saved in separate tables.
 - **What we saw on the 41 demo photos:** 84 faces were large enough. DBSCAN made 10 groups and left 21 faces alone. The bride's group has 36 faces, in both her yellow haldi clothes and her red wedding clothes.
   - Two photos of the bride score 0.47 in the middle, and as low as 0.12 when she turns away. The bride and others score 0.18 in the middle. The low pairs are still joined, because of the chains.
 - **Where it fails:**
@@ -155,3 +155,54 @@ The one wrong photo is number 5, a haldi portrait from the side. The app is conf
   - One person made the labels and could read the titles, and many mehndi photos are close-ups of hands, which are easy.
 - **What we did not do:** change the descriptions after seeing these mistakes. Then this would no longer be a fair test. That needs new photos.
 
+## Phase 9: Production setup
+
+The first version used SQLite, files and threads inside the API. It was right for one user on one laptop, and it is saved as `v1-laptop`. This version does the same work with tools that can serve many users. We have run it on one laptop only.
+
+### PostgreSQL
+- **What:** holds everything except the photo files: albums, versions, people, reviews and saved AI answers.
+- **Why this:** the API and the workers are separate programs that write at the same time, and later they may run on different computers. SQLite is one file on one computer and lets one program write at a time.
+- **How:** SQLAlchemy writes the SQL. Album state has its own columns, because we filter by it. Photo details and album versions are JSON, because we always read them whole.
+- **Changing tables:** Alembic keeps every change as a numbered file in Git. Every computer runs the same files in the same order, so a table never has to be changed by hand.
+- **Where it fails:** we have no backups. On AWS, RDS can make them.
+
+### pgvector
+- **What:** lets PostgreSQL store lists of numbers and sort by how alike they are.
+- **Why this:** the embeddings sit next to the photo details, so there is no second database to run and keep in step.
+- **How:** "sacred fire" becomes 512 numbers. One SQL query compares them with every photo of the album and sorts by cosine distance.
+- **Exact or approximate:** we compare with every photo, so the answer is exact. With millions of photos that is slow. An index called HNSW then looks at only a small part of them. It is much faster, but it can miss a photo.
+- **What we saw:** the same order as NumPy on the 41 demo photos. For one album it is not better than NumPy. It matters when searching across many albums.
+
+### S3 storage
+- **What:** photos, page pictures and print files are in S3, which stores files by name over the network.
+- **Why this:** every server sees the same photos, and a server can be replaced without losing any.
+- **How:** on the laptop, SeaweedFS plays the part of S3. We use `boto3`, Amazon's own library, so moving to AWS should mostly mean new settings. We have not tried it there.
+- **What it costs:** sorting the 41 photos takes 6.0 seconds, and took 4.7 with plain files. Our logs showed why: saving photos one after another took too long. Now 8 files are sent at the same time.
+- **Why not MinIO:** it used to be the usual choice, but its free version is no longer maintained.
+
+### Queue and workers
+- **What:** the API only writes down the job and answers at once. Celery workers do the work.
+- **Why this:** photo analysis needs a lot of memory and time. Outside the API, it cannot slow down the screens, and we can add workers without changing code.
+- **How:** Redis holds the waiting jobs. A message holds only the album's ID, because what to do next is in PostgreSQL. There are two queues, so an upload does not wait for the art director.
+- **When a worker stops:** a job leaves the queue only when it is finished. A new worker also looks for unfinished albums when it starts. So a job can arrive twice, and that must be harmless: a lock in PostgreSQL lets one worker at a time touch an album, and a finished album is left alone.
+- **What we saw:** we killed a worker in step 2 of 6, and a new one finished the album. An upload was sorted in 9 seconds while the art director was working.
+- **Where it fails:** each worker does one job at a time, so many uploads at once still wait in line.
+
+### Starting a job only once
+- **The problem:** before, the code first asked "is it running?" and then wrote "running". Two requests at the same moment could both hear "no". This is called a race condition.
+- **The fix:** one SQL statement does both: set it to running, where it is not running yet. PostgreSQL lets only one of them change the row.
+- **What we saw:** 20 requests at the same moment gave 1 start, 19 refusals and 1 album version.
+
+### Logs, metrics and health
+- **What:** logs tell the story of one album. Metrics are numbers over time, such as how many requests failed. The health check says whether the app can reach the database, the queue and the photos.
+- **How:** each log line is JSON and carries the album's ID and the request's ID. `/metrics` is in the format that Prometheus reads.
+- **What is never logged:** keys, photos, names and messages. For an error we write its kind and place, but not its text, because the text could hold such details.
+- **Where it fails:** nothing collects the metrics yet, and nobody is warned when something breaks. That would be Prometheus with Grafana, or CloudWatch on AWS.
+
+### Docker
+- **What:** packs a program with everything it needs, so it runs the same on every computer. Compose starts all the parts in the right order.
+- **How:** the API and both workers use the same image and differ only in the command that starts them.
+- **Where it fails:** Docker cannot use the Mac's graphics chip, so photo analysis runs on the processor and is slower. For the video, the workers run directly on the Mac.
+
+### What is still missing for a real product
+Login and an owner for each album, limits for each user, backups, alarms, and a test with many users at once.

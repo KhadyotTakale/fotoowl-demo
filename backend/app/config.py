@@ -17,6 +17,7 @@ class Settings(BaseSettings):
     groq_api_key: SecretStr = SecretStr("")
     gemini_api_key: SecretStr = SecretStr("")
     data_dir: Path = ROOT / "data"
+    screen_url: str = "http://127.0.0.1:3000"  # where a worker takes pictures of the pages
     # These match compose.yaml, which is only for this computer. A server sets its own.
     database_url: SecretStr = SecretStr("postgresql+psycopg://album:album@127.0.0.1:5433/album")
     redis_url: SecretStr = SecretStr("redis://127.0.0.1:6380/0")
@@ -56,6 +57,7 @@ SAMPLE_CREDIT = {
 }
 
 # Clean photos
+SAVE_AT_ONCE = 8  # files sent to the storage at the same time
 SMALL_SIZE = 1024
 SMALL_QUALITY = 90
 MAX_ZIP_BYTES = 500 * 1024 * 1024
@@ -131,7 +133,6 @@ CEREMONY_DESCRIPTIONS: dict[str, list[str]] = {
 }
 
 # Page pictures
-SCREEN_URL = "http://127.0.0.1:3000"
 PICTURE_WIDTH = 1800
 PICTURE_QUALITY = 85
 PICTURE_TIMEOUT_MS = 20_000
