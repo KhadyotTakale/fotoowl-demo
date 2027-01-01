@@ -202,7 +202,8 @@ The first version used SQLite, files and threads inside the API. It was right fo
 ### Docker
 - **What:** packs a program with everything it needs, so it runs the same on every computer. Compose starts all the parts in the right order.
 - **How:** the API and both workers use the same image and differ only in the command that starts them.
-- **Where it fails:** Docker cannot use the Mac's graphics chip, so photo analysis runs on the processor and is slower. For the video, the workers run directly on the Mac.
+- **What it showed us:** everything worked on the Mac, but not in the first Linux container. PyTorch and torchvision came from two different builds, so OpenCLIP did not load. Now both come from the same place, and a test checks it.
+- **Where it fails:** Docker cannot use the Mac's graphics chip. Sorting the 41 photos took 8 seconds instead of 6, so for the video the workers run directly on the Mac.
 
 ### What is still missing for a real product
 Login and an owner for each album, limits for each user, backups, alarms, and a test with many users at once.

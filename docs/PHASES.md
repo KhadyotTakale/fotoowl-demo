@@ -2,7 +2,7 @@
 
 Each phase solves one part of the problem and ends with something that works. Do them in order, one at a time.
 
-**Active phase: 9.** Every feature of phases 0 to 7 is built. Their unticked tasks need a person: a look at the design, new photos, or the video.
+**Active phase: 7, the video.** Everything in phases 0 to 7 and 9 is built. The unticked tasks need a person: a look at the design, new photos, or the video.
 
 | Phase | Problem it solves | Status |
 |---|---|---|
@@ -15,7 +15,7 @@ Each phase solves one part of the problem and ends with something that works. Do
 | 6. Prove it | "It works well" is not proof | [ ] |
 | 7. Print and video | Nobody outside this laptop has seen it | [ ] |
 | 8. Deploy (optional) | People cannot try it themselves | [ ] |
-| 9. Production setup | It works for one user on one laptop, but could not grow | [ ] |
+| 9. Production setup | It works for one user on one laptop, but could not grow | [x] |
 
 **If time is short:** phases 0, 1, 2, 4 and 5, plus the video from phase 7.
 
@@ -249,8 +249,8 @@ Done before phase 8. The screens and the AI steps stay the same. Login, request 
 - [x] 9.6 Move the work to Celery, with one queue for photos and one for the art director. *Check: an upload finishes while the art director works, and a stopped worker's job continues.* (Upload: 9 seconds while the art director worked. A worker was killed in step 2, and a new one finished the album.)
 - [x] 9.7 Start each job with one atomic update. *Check: 20 requests at the same moment start one job.* (20 requests: 1 accepted, 19 refused, 1 album version.)
 - [x] 9.8 Add JSON logs, `/metrics` and a health check for each service. *Check: one album can be followed through the logs by its ID, and no key or photo is in them.*
-- [ ] 9.9 Put the API, worker and website in Docker too. *Check: `docker compose up` on a clean copy makes the sample album.*
-- [ ] 9.10 Compare with `v1-laptop`. *Check: all scenario tests pass, ceremony detection is still 126 of 151, and the times of both versions are written down.*
-- [ ] 9.11 Update the README, `docs/NOTES.md` and the video script. *Check: they describe only what is built.*
+- [x] 9.9 Put the API, worker and website in Docker too. *Check: `docker compose up` on a clean copy makes the sample album.* (A new copy from GitHub: 41 photos sorted in 8 seconds, then the album and the print files. The AI model was copied in, because its 600 MB download was slow.)
+- [x] 9.10 Compare with `v1-laptop`. *Check: all scenario tests pass, ceremony detection is still 126 of 151, and the times of both versions are written down.* (All pass, and it is still 126 of 151. Sorting 41 photos: 4.7 seconds before, 6.0 now, without the first start.)
+- [x] 9.11 Update the README, `docs/NOTES.md` and the video script. *Check: they describe only what is built.*
 
 **Tests:** they use a real PostgreSQL, Redis and S3 server, and still never call Groq or Gemini.

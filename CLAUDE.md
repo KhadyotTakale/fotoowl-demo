@@ -35,7 +35,6 @@ Read `docs/PHASES.md` at the start of every session to see which phase is active
 - Long work runs in a Celery worker, never inside an API request.
 - Services start with Docker Compose. For speed on the Mac, the API, worker and website may run outside Docker.
 - Prefer simple code. Do not add LangChain, MongoDB or Kubernetes.
-- We are moving to this setup in phase 9. Its ticked tasks in `docs/PHASES.md` show which parts are built.
 
 ## Never do these
 

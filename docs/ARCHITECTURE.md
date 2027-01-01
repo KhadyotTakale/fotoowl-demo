@@ -1,6 +1,6 @@
 # Architecture
 
-**This describes the setup we are moving to in phase 9.** The ticked tasks of phase 9 in `docs/PHASES.md` show which parts are built. The version before the move, with SQLite, files and threads, is saved as the Git tag `v1-laptop`.
+The first version, with SQLite, files and threads, is saved as the Git tag `v1-laptop`. Phase 9 in `docs/PHASES.md` shows how we moved from it.
 
 ## The parts
 
