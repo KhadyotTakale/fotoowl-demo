@@ -133,7 +133,7 @@ Each phase solves one part of the problem and ends with something that works. Do
 **Tasks**
 - [x] 4.1 `apply_action` for all allowed actions. *Check: tests cover every action, and the original album is never changed.*
 - [x] 4.2 Page picture. *Check: the picture matches the screen.*
-- [ ] 4.3 Qwen scores one page. *Check: a page made badly on purpose scores lower than a good one.*
+- [x] 4.3 Qwen scores one page. *Check: a page made badly on purpose scores lower than a good one.* (3 pages, each also made badly: 5, 7 and 4 points against 2, 1 and 1, out of 8. The bad pages were very bad, so this does not show that Qwen sees small differences.)
 - [x] 4.4 LangGraph loop with the stop rules. *Check: it always stops within 3 looks, also when Qwen gives a bad answer.*
 - [x] 4.5 Run it on all pages and save the page reviews. *Check: every look has a score, a reason and a picture.* (8 pages: 14 looks in 338 seconds. Most of that is waiting for the free token limit.)
 - [ ] 4.6 Before and after view. *Check: at least one page is clearly better to my eye.*
@@ -157,7 +157,7 @@ Each phase solves one part of the problem and ends with something that works. Do
 **Tasks**
 - [x] 5.1 Search by meaning. *Check: "sacred fire" returns photo 33 or 34 near the top.*
 - [x] 5.2 Message to action. *Check: 10 sample messages give the right action, including one in Marathi. Run `scripts/check_messages.py`.* (20 of 20 were right. We improved the wording while testing on these same messages, so this is a check and not an accuracy number.)
-- [ ] 5.3 Chat box that updates only the changed page. *Check: "Add a photo of the sacred fire" works.*
+- [x] 5.3 Chat box that updates only the changed page. *Check: "Add a photo of the sacred fire" works.* (Tried in the browser with the real AI: it added photo 34.)
 - [x] 5.4 Request IDs, versions and undo. *Check: the same request sent twice makes one change, and undo brings the old page back.*
 
 **Try these messages:** "Make the photo of the laughing women the big one in haldi", "Haldi che ajun photo taka", "This page is too crowded", "Add a photo from the reception" (there is none, so nothing should change).
