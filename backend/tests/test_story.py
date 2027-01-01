@@ -1,4 +1,3 @@
-from pathlib import Path
 from unittest.mock import Mock
 
 from helpers import photo
@@ -67,33 +66,33 @@ BAD = plan(("haldi", [99]), ("shaadi", [7]))
 GOOD = plan(("haldi", [1, 2]), ("shaadi", [7]))
 
 
-def test_a_bad_plan_is_explained_and_asked_again(tmp_path: Path) -> None:
+def test_a_bad_plan_is_explained_and_asked_again(database: Database) -> None:
     asker = Asker(BAD, GOOD)
-    made, by_ai = plan_story(sample(), AiClient(Database(tmp_path / "a.db"), asker, asker), {})
+    made, by_ai = plan_story(sample(), AiClient(database, asker, asker), {})
     assert (made, by_ai) == (GOOD, True)
     assert "Photo 99 does not exist" in asker.questions[1]
 
 
-def test_two_bad_plans_lead_to_the_simple_plan(tmp_path: Path) -> None:
+def test_two_bad_plans_lead_to_the_simple_plan(database: Database) -> None:
     worse = plan(("haldi", [98]), ("shaadi", [7]))
     asker = Asker(BAD, worse)
-    made, by_ai = plan_story(sample(), AiClient(Database(tmp_path / "a.db"), asker, asker), {})
+    made, by_ai = plan_story(sample(), AiClient(database, asker, asker), {})
     assert (made, by_ai) == (simple_plan(sample()), False)
 
 
-def test_the_ai_gets_text_without_file_names_or_spares(tmp_path: Path) -> None:
+def test_the_ai_gets_text_without_file_names_or_spares(database: Database) -> None:
     asker = Asker(GOOD)
-    plan_story(sample(), AiClient(Database(tmp_path / "a.db"), asker, asker), {})
+    plan_story(sample(), AiClient(database, asker, asker), {})
     question = asker.questions[0]
     assert "photo 1: haldi, 10:00, 0 faces, wide, sharp" in question
     assert "photo 6:" not in question
     assert ".jpg" not in question
 
 
-def test_the_llm_sees_the_names_the_user_gave(tmp_path: Path) -> None:
+def test_the_llm_sees_the_names_the_user_gave(database: Database) -> None:
     asker = Mock(side_effect=ConnectionError)
     asker.__name__ = "asker"
-    plan_story(sample(), AiClient(Database(tmp_path / "a.db"), asker, asker), {1: ["Bride"]})
+    plan_story(sample(), AiClient(database, asker, asker), {1: ["Bride"]})
     assert "photo 1: haldi, 10:00, 0 faces, with Bride, wide, sharp" in asker.call_args.args[2]
 
 

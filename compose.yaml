@@ -1,0 +1,46 @@
+# Everything the app needs besides its own code. Start it with: docker compose up -d --wait
+# The passwords are for this laptop only. Every port is open to this computer and nobody else.
+name: wedding-album
+
+services:
+  postgres:
+    image: pgvector/pgvector:0.8.7-pg17
+    environment:
+      POSTGRES_USER: album
+      POSTGRES_PASSWORD: album
+      POSTGRES_DB: album
+    ports: ["127.0.0.1:5433:5432"]
+    volumes: ["postgres:/var/lib/postgresql/data"]
+    healthcheck:
+      test: pg_isready -U album -h 127.0.0.1
+      interval: 2s
+      retries: 30
+
+  redis:
+    image: redis:8.8.6-alpine
+    # Waiting jobs are written to disk, so a restart does not lose them.
+    command: redis-server --appendonly yes
+    ports: ["127.0.0.1:6380:6379"]
+    volumes: ["redis:/data"]
+    healthcheck:
+      test: redis-cli ping
+      interval: 2s
+      retries: 30
+
+  s3:
+    image: chrislusf/seaweedfs:4.60
+    command: mini -dir=/data
+    environment:
+      AWS_ACCESS_KEY_ID: album
+      AWS_SECRET_ACCESS_KEY: album-secret
+    ports: ["127.0.0.1:8333:8333"]
+    volumes: ["s3:/data"]
+    healthcheck:
+      test: wget -q -O /dev/null http://127.0.0.1:8333/healthz
+      interval: 2s
+      retries: 30
+
+volumes:
+  postgres:
+  redis:
+  s3:

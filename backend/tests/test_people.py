@@ -1,16 +1,14 @@
 """Grouping, naming, joining and removing faces."""
 
-from pathlib import Path
-
 import numpy as np
 import pytest
+from conftest import StartApp
 from fastapi.testclient import TestClient
-from helpers import FakeEmbedder, jpg, no_ai, photo, zip_of
+from helpers import jpg, photo, zip_of
 from PIL import Image
 
 from app.actions import CannotApply
 from app.chat import photos_with
-from app.main import create_app
 from app.models import Box, FaceRef, Person
 from app.steps.faces import FoundFace
 from app.steps.people import group_faces, name_person, names_in_photos, remove_face
@@ -69,18 +67,18 @@ def test_a_search_for_people_needs_all_of_them_and_known_names() -> None:
         photos_with(["Uncle"], photos, people)
 
 
-def test_names_through_the_api_stay_after_a_rerun(tmp_path: Path) -> None:
+def test_names_through_the_api_stay_after_a_rerun(start_app: StartApp) -> None:
     box = Box(x=0.2, y=0.2, w=0.4, h=0.4)
 
     def two_faces(image: Image.Image) -> list[FoundFace]:
         return [FoundFace(box, BRIDE), FoundFace(box, MOTHER), FoundFace(box)]
 
-    app = create_app(tmp_path, FakeEmbedder, two_faces, (no_ai, no_ai))
+    app = start_app(find_faces=two_faces)
     files = {f"{n}.jpg": jpg("haldi", f"2026:02:10 1{n}:00:00") for n in range(1, 4)}
     with TestClient(app) as client:
         sent = {"file": ("a.zip", zip_of(files))}
         url = f"/albums/{client.post('/albums', files=sent).json()['album_id']}"
-        app.state.worker.submit(lambda: None).result(timeout=10)
+        app.state.jobs.queues["photos"].submit(lambda: None).result(timeout=10)
 
         people = client.get(f"{url}/people").json()
         assert [len(person["faces"]) for person in people] == [3, 3]
@@ -93,7 +91,7 @@ def test_names_through_the_api_stay_after_a_rerun(tmp_path: Path) -> None:
         assert client.patch(f"{url}/people/1", json={"name": "x" * 31}).status_code == 422
 
         client.post(f"{url}/rerun?from_step=clean")
-        app.state.worker.submit(lambda: None).result(timeout=10)
+        app.state.jobs.queues["photos"].submit(lambda: None).result(timeout=10)
         after = client.get(f"{url}/people").json()
         assert [(p["name"], len(p["faces"])) for p in after] == [
             ("", 3),

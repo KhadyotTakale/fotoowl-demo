@@ -29,7 +29,8 @@ flowchart TD
 | Part | Built with |
 |---|---|
 | Screens | Next.js, TypeScript, Tailwind CSS |
-| Backend | FastAPI, Pydantic, SQLite |
+| Backend | FastAPI, Pydantic, Celery workers |
+| Data | PostgreSQL with pgvector, Redis for waiting jobs, S3 storage (SeaweedFS on the laptop) |
 | On the laptop | OpenCLIP, YuNet, SFace, DBSCAN |
 | Online, free plans | GPT-OSS 120B and Qwen on Groq, Gemini as backup |
 | Art director loop | LangGraph |
@@ -38,23 +39,30 @@ Original photos never leave the laptop. Only text details and pictures of finish
 
 ## Run it
 
-You need [uv](https://docs.astral.sh/uv/) and Node.js 24. API keys are optional: without them, the album uses a simple plan, and the art director and typed changes do not work.
+You need [Docker](https://docs.docker.com/get-started/get-docker/), [uv](https://docs.astral.sh/uv/) and Node.js 24. API keys are optional: without them, the album uses a simple plan, and the art director and typed changes do not work.
 
 ```bash
 cp .env.example .env  # then add free Groq and Gemini keys
 ```
 
-Backend, in one terminal:
+Set it up once. Run `app.prepare` again after an update, because it also updates the tables:
 
 ```bash
+docker compose up -d --wait                      # PostgreSQL, Redis and the S3 server
 cd backend
 uv sync
-uv run playwright install --only-shell chromium  # once, takes pictures of the pages
-uv run python ../scripts/download_models.py      # once, about 650 MB
-uv run uvicorn app.main:app --reload
+uv run playwright install --only-shell chromium  # takes pictures of the pages
+uv run python ../scripts/download_models.py      # about 650 MB
+uv run python -m app.prepare                     # makes the tables and the photo bucket
 ```
 
-Frontend, in a second terminal:
+Then start four programs in the `backend` and `frontend` folders, each in its own terminal:
+
+```bash
+uv run uvicorn app.main:app --reload             # the API
+uv run celery -A app.worker worker --pool solo --queues photos --hostname photos@%h
+uv run celery -A app.worker worker --pool solo --queues review --hostname review@%h
+```
 
 ```bash
 cd frontend
@@ -115,7 +123,7 @@ cd backend && uv run ruff check . ../scripts && uv run ruff format --check . ../
 cd frontend && npm run lint && npm run build
 ```
 
-The same checks run on GitHub after every push.
+The tests need the three services from `docker compose up -d --wait`. They use a database and a bucket of their own. The same checks run on GitHub after every push.
 
 ## Demo photos
 

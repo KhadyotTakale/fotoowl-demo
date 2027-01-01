@@ -2,18 +2,43 @@
 
 import zipfile
 from collections.abc import Iterable
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 from io import BytesIO
-from pathlib import Path
 
 import numpy as np
 from PIL import Image
 
 from app import config
+from app.jobs import PHOTO_QUEUE, REVIEW_QUEUE, queue_for
 from app.models import Ceremony, Photo
+from app.runner import Runner
+from app.tables import PHOTO_NUMBERS
 
 NAMES = list(config.CEREMONY_DESCRIPTIONS)
 COLOURS = {"haldi": (250, 200, 0), "mehndi": (0, 160, 60), "shaadi": (200, 0, 0)}
+
+
+def numbers_of(name: str) -> np.ndarray:
+    return np.eye(PHOTO_NUMBERS, dtype=np.float32)[NAMES.index(name)]
+
+
+class ThreadJobs:
+    """Does the work of both workers inside the test, so a test can use stand-ins for the AI."""
+
+    def __init__(self, runner: Runner) -> None:
+        self.runner = runner
+        self.queues = {name: ThreadPoolExecutor(1) for name in (PHOTO_QUEUE, REVIEW_QUEUE)}
+
+    def send(self, album_id: str, step: str | None) -> None:
+        self.queues[queue_for(step)].submit(self.runner.run, album_id)
+
+    def check(self) -> None:
+        pass
+
+    def stop(self) -> None:
+        for queue in self.queues.values():
+            queue.shutdown(cancel_futures=True)
 
 
 class FakeEmbedder:
@@ -28,12 +53,12 @@ class FakeEmbedder:
             self.photos_seen += 1
             pixel = np.array(image.resize((1, 1)).getpixel((0, 0)))
             name = min(COLOURS, key=lambda key: np.abs(pixel - COLOURS[key]).sum())
-            found.append(np.eye(len(NAMES))[NAMES.index(name)])
+            found.append(numbers_of(name))
         return np.array(found, dtype=np.float32)
 
     def texts(self, texts: list[str]) -> np.ndarray:
         name = next(key for key, value in config.CEREMONY_DESCRIPTIONS.items() if value == texts)
-        return np.tile(np.eye(len(NAMES), dtype=np.float32)[NAMES.index(name)], (len(texts), 1))
+        return np.tile(numbers_of(name), (len(texts), 1))
 
 
 def jpg(ceremony: str = "haldi", taken_at: str | None = None, size: tuple = (60, 40)) -> bytes:
@@ -52,11 +77,6 @@ def zip_of(files: dict[str, bytes]) -> bytes:
         for name, data in files.items():
             archive.writestr(name, data)
     return buffer.getvalue()
-
-
-def write_zip(path: Path, files: dict[str, bytes]) -> Path:
-    path.write_bytes(zip_of(files))
-    return path
 
 
 def photo(photo_id: int, time: str | None = None, sharpness: float = 1.0, **scores: float) -> Photo:

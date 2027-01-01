@@ -76,7 +76,7 @@ def open_photo(data: bytes) -> tuple[str, datetime | None, Image.Image]:
 def clean_photos(album_id: str, storage: Storage) -> tuple[list[Photo], list[SkippedFile]]:
     photos: list[Photo] = []
     skipped: list[SkippedFile] = []
-    with zipfile.ZipFile(storage.upload_path(album_id)) as archive:
+    with storage.open_upload(album_id) as file, zipfile.ZipFile(file) as archive:
         names = [item.filename for item in archive.infolist() if not item.is_dir()]
         for name in sorted(name for name in names if not is_hidden(name)):
             file_name = PurePosixPath(name).name

@@ -3,7 +3,9 @@
 import re
 import zipfile
 from collections.abc import Iterable
-from pathlib import Path, PurePosixPath
+from os import SEEK_END
+from pathlib import PurePosixPath
+from typing import BinaryIO
 
 from app import config
 
@@ -34,11 +36,11 @@ def without_relations(text: str, names: Iterable[str]) -> str:
     return " ".join(sentence for sentence in sentences if not pattern.search(sentence))
 
 
-def check_zip(path: Path) -> None:
-    if path.stat().st_size > config.MAX_ZIP_BYTES:
+def check_zip(file: BinaryIO) -> None:
+    if file.seek(0, SEEK_END) > config.MAX_ZIP_BYTES:
         raise BadZip("The ZIP is too large.")
     try:
-        with zipfile.ZipFile(path) as archive:
+        with zipfile.ZipFile(file) as archive:
             files = [item for item in archive.infolist() if not item.is_dir()]
     except (zipfile.BadZipFile, OSError) as error:
         raise BadZip("This is not a valid ZIP file.") from error

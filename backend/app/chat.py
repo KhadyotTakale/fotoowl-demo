@@ -2,9 +2,7 @@
 
 import logging
 from collections.abc import Callable
-from threading import Lock
 
-import numpy as np
 from pydantic import RootModel
 
 from app import config
@@ -26,9 +24,12 @@ from app.models import (
 )
 from app.steps.embed import Embedder
 from app.steps.people import describe_faces, names_in_photos
-from app.storage import Storage
 
 log = logging.getLogger(__name__)
+
+
+# Words in, photos that match them out: best first, with how well they match.
+Search = Callable[[str], list[tuple[int, float]]]
 
 
 class ChosenAction(RootModel[Action]):
@@ -66,17 +67,6 @@ def photos_with(wanted: list[str], photos: list[Photo], people: list[Person]) ->
     return photos
 
 
-def rank_photos(
-    words: str, ids: list[int], vectors: np.ndarray, embedder: Embedder
-) -> list[tuple[int, float]]:
-    """Photos that match the words, best first, with how well they match."""
-    likeness = vectors @ embedder.texts([config.SEARCH_WORDING.format(words)])[0]
-    ranked = [(ids[i], float(likeness[i])) for i in np.argsort(-likeness)]
-    return [
-        (photo_id, score) for photo_id, score in ranked if score >= config.MIN_SEARCH_SIMILARITY
-    ]
-
-
 def explain_no_photo(best: list[Photo], album: Album, page: AlbumPage) -> str:
     """Why the photos that fit the words best cannot go on this page."""
     if not best:
@@ -96,9 +86,7 @@ def find_photos(
     album: Album,
     photos: list[Photo],
     people: list[Person],
-    ids: list[int],
-    vectors: np.ndarray,
-    load_embedder: Callable[[], Embedder],
+    search: Search,
 ) -> list[int]:
     """Filter by ceremony and people, then rank by meaning. Spares come last."""
     if not isinstance(action, AddPhotos | SwapPhoto | SetHero):
@@ -113,7 +101,7 @@ def find_photos(
     by_id = {photo.id: photo for photo in photos}
     allowed = photos_with(action.people, photos, people)
     if action.search:
-        ranked = rank_photos(action.search, ids, vectors, load_embedder())
+        ranked = search(action.search)
         shown = {photo.id for photo in allowed}
         ranked = [(photo_id, score) for photo_id, score in ranked if photo_id in shown]
         if isinstance(action, SetHero):
@@ -159,15 +147,12 @@ class ChatEditor:
     def __init__(
         self,
         database: Database,
-        storage: Storage,
         load_embedder: Callable[[], Embedder],
         ai: AiClient,
     ) -> None:
         self.database = database
-        self.storage = storage
         self.load_embedder = load_embedder
         self.ai = ai
-        self._one_at_a_time = Lock()
 
     def answer(self, album_id: str, message: ChatMessage) -> ChatAnswer:
         """A typed change: the LLM picks the action."""
@@ -185,22 +170,28 @@ class ChatEditor:
 
     def _once(self, album_id: str, request_id: str, choose: ChooseAction) -> ChatAnswer:
         """The same request ID always returns the first answer and changes nothing again."""
-        with self._one_at_a_time:
+        with self.database.one_at_a_time("chat", album_id):
             if saved := self.database.chat_answer(album_id, request_id):
                 return saved
             answer, album = self._work(album_id, choose)
             return self.database.save_chat(album_id, request_id, answer, album)
 
+    def _search(self, album_id: str) -> Search:
+        def search(words: str) -> list[tuple[int, float]]:
+            wanted = self.load_embedder().texts([config.SEARCH_WORDING.format(words)])[0]
+            return self.database.search_photos(album_id, wanted, config.MIN_SEARCH_SIMILARITY)
+
+        return search
+
     def _work(self, album_id: str, choose: ChooseAction) -> tuple[ChatAnswer, Album | None]:
         album = self.database.latest_album(album_id)
-        embeddings = self.storage.read_embeddings(album_id)
-        if album is None or embeddings is None:
+        if album is None:
             return ChatAnswer(changed=False, reply="Make the album first."), None
         photos = self.database.photos(album_id)
         people = self.database.people(album_id)
         try:
             action = choose(album, photos, people)
-            found = find_photos(action, album, photos, people, *embeddings, self.load_embedder)
+            found = find_photos(action, album, photos, people, self._search(album_id))
             changed = apply_action(album, action, photos, found)
         except CannotApply as reason:
             return ChatAnswer(changed=False, reply=str(reason)), None

@@ -1,5 +1,4 @@
 import json
-from pathlib import Path
 
 import pytest
 from helpers import no_ai, photo
@@ -49,7 +48,7 @@ def different(first: int, second: int) -> float:
 
 
 def improve(
-    folder: Path, asker: object, likeness: Likeness = different
+    database: Database, asker: object, likeness: Likeness = different
 ) -> tuple[Album, Album, list[Look]]:
     album = Album(
         album_id="a1",
@@ -60,7 +59,7 @@ def improve(
     def photograph(page: AlbumPage) -> bytes:
         return page.model_dump_json().encode()
 
-    ai = AiClient(Database(folder / "a.db"), asker, no_ai)
+    ai = AiClient(database, asker, no_ai)
     best, looks = improve_page(
         album,
         1,
@@ -78,9 +77,9 @@ def scores(looks: list[Look]) -> list[tuple[int, bool]]:
     return [(look.score, look.kept) for look in looks]
 
 
-def test_a_good_page_is_left_alone(tmp_path: Path) -> None:
+def test_a_good_page_is_left_alone(database: Database) -> None:
     qwen = Qwen(review(8, REMOVE_4))
-    before, best, looks = improve(tmp_path, qwen)
+    before, best, looks = improve(database, qwen)
     assert best == before
     assert "photo 2: wide, 0 faces, with Bride" in qwen.questions[0]
     assert "exactly 4 photo(s)" in qwen.questions[0]
@@ -88,9 +87,9 @@ def test_a_good_page_is_left_alone(tmp_path: Path) -> None:
     assert scores(looks) == [(8, True)]
 
 
-def test_a_better_version_is_kept(tmp_path: Path) -> None:
+def test_a_better_version_is_kept(database: Database) -> None:
     qwen = Qwen(review(5, REMOVE_4), review(9, REMOVE_3))
-    _, best, looks = improve(tmp_path, qwen)
+    _, best, looks = improve(database, qwen)
     assert best.pages[0].photos == [1, 2, 3]
     assert scores(looks) == [(5, False), (9, True)]
     assert "remove_photo" in looks[0].fix
@@ -98,51 +97,51 @@ def test_a_better_version_is_kept(tmp_path: Path) -> None:
 
 
 @pytest.mark.parametrize("second", [3, 5])
-def test_a_page_that_is_not_better_is_thrown_away(tmp_path: Path, second: int) -> None:
-    before, best, looks = improve(tmp_path, Qwen(review(5, REMOVE_4), review(second, REMOVE_3)))
+def test_a_page_that_is_not_better_is_thrown_away(database: Database, second: int) -> None:
+    before, best, looks = improve(database, Qwen(review(5, REMOVE_4), review(second, REMOVE_3)))
     assert best == before
     assert scores(looks) == [(5, True), (second, False)]
 
 
-def test_it_always_stops_after_three_looks(tmp_path: Path) -> None:
+def test_it_always_stops_after_three_looks(database: Database) -> None:
     qwen = Qwen(review(3, REMOVE_4), review(4, REMOVE_3), review(5, REMOVE_2), "never asked")
-    _, best, looks = improve(tmp_path, qwen)
+    _, best, looks = improve(database, qwen)
     assert scores(looks) == [(3, False), (4, False), (5, True)]
     assert best.pages[0].photos == [1, 2]
 
 
-def test_a_repeated_or_impossible_fix_stops_the_loop(tmp_path: Path) -> None:
-    _, best, looks = improve(tmp_path, Qwen(review(3, REMOVE_4), review(5, REMOVE_4)))
+def test_a_repeated_or_impossible_fix_stops_the_loop(database: Database) -> None:
+    _, best, looks = improve(database, Qwen(review(3, REMOVE_4), review(5, REMOVE_4)))
     assert best.pages[0].photos == [1, 2, 3]
     assert len(looks) == 2
 
 
-def test_a_fix_for_another_page_is_refused(tmp_path: Path) -> None:
-    before, best, looks = improve(tmp_path, Qwen(review(3, {**REMOVE_4, "page": 2})))
+def test_a_fix_for_another_page_is_refused(database: Database) -> None:
+    before, best, looks = improve(database, Qwen(review(3, {**REMOVE_4, "page": 2})))
     assert best == before
     assert scores(looks) == [(3, True)]
 
 
 @pytest.mark.parametrize("asker", [no_ai, Qwen("not json"), Qwen(review(3, {"action": "dance"}))])
-def test_the_page_stays_when_the_ai_fails(tmp_path: Path, asker: object) -> None:
-    before, best, looks = improve(tmp_path, asker)
+def test_the_page_stays_when_the_ai_fails(database: Database, asker: object) -> None:
+    before, best, looks = improve(database, asker)
     assert best == before
     assert looks == []
 
 
-def test_a_bad_answer_later_keeps_the_best_so_far(tmp_path: Path) -> None:
-    before, best, looks = improve(tmp_path, Qwen(review(4, REMOVE_4), "not json"))
+def test_a_bad_answer_later_keeps_the_best_so_far(database: Database) -> None:
+    before, best, looks = improve(database, Qwen(review(4, REMOVE_4), "not json"))
     assert best == before
     assert scores(looks) == [(4, True)]
 
 
-def test_code_decides_that_photos_look_alike(tmp_path: Path) -> None:
+def test_code_decides_that_photos_look_alike(database: Database) -> None:
     def likeness(first: int, second: int) -> float:
         return 0.95 if {first, second} in ({3, 4}, {4, 6}) else 0.5
 
     # The AI gives both versions the same points, but code sees that the repeat is gone.
     qwen = Qwen(review(6, REMOVE_4), review(6, {"action": "no_action", "reason": "Good."}))
-    _, best, looks = improve(tmp_path, qwen, likeness)
+    _, best, looks = improve(database, qwen, likeness)
     assert "Photos 3 and 4 look almost the same." in qwen.questions[0]
     assert "Not used yet: photo 6" not in qwen.questions[0]
     assert best.pages[0].photos == [1, 2, 3]

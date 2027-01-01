@@ -242,12 +242,12 @@ Done before phase 8. The screens and the AI steps stay the same. Login, request 
 
 **Tasks**
 - [x] 9.1 Save the version before the move as the Git tag `v1-laptop`. *Check: the tag is on GitHub.*
-- [ ] 9.2 Start PostgreSQL, Redis and SeaweedFS with Docker Compose. *Check: one command starts all three, and each reports that it is healthy.*
-- [ ] 9.3 Move all tables to PostgreSQL, with Alembic. *Check: all tests pass on a real PostgreSQL, here and on GitHub, and an empty database gets all its tables with one command.*
-- [ ] 9.4 Move photo and face embeddings to pgvector. *Check: "sacred fire" finds the same photos as before.*
-- [ ] 9.5 Move photo files to S3. *Check: an album works from upload to print, and an original can still not be overwritten.*
-- [ ] 9.6 Move the work to Celery, with one queue for photos and one for the art director. *Check: an upload finishes while the art director works, and a stopped worker's job continues.*
-- [ ] 9.7 Start each job with one atomic update. *Check: 20 requests at the same moment start one job.*
+- [x] 9.2 Start PostgreSQL, Redis and SeaweedFS with Docker Compose. *Check: one command starts all three, and each reports that it is healthy.*
+- [x] 9.3 Move all tables to PostgreSQL, with Alembic. *Check: all tests pass on a real PostgreSQL, here and on GitHub, and an empty database gets all its tables with one command.*
+- [x] 9.4 Move photo and face embeddings to pgvector. *Check: "sacred fire" finds the same photos as before.* (41 demo photos: the same order as NumPy. Photos 33 and 34 come first.)
+- [x] 9.5 Move photo files to S3. *Check: an album works from upload to print, and an original can still not be overwritten.* (Upload to print in the real app. S3 itself refuses to overwrite an original.)
+- [x] 9.6 Move the work to Celery, with one queue for photos and one for the art director. *Check: an upload finishes while the art director works, and a stopped worker's job continues.* (Upload: 9 seconds while the art director worked. A worker was killed in step 2, and a new one finished the album.)
+- [x] 9.7 Start each job with one atomic update. *Check: 20 requests at the same moment start one job.* (20 requests: 1 accepted, 19 refused, 1 album version.)
 - [ ] 9.8 Add JSON logs, `/metrics` and a health check for each service. *Check: one album can be followed through the logs by its ID, and no key or photo is in them.*
 - [ ] 9.9 Put the API, worker and website in Docker too. *Check: `docker compose up` on a clean copy makes the sample album.*
 - [ ] 9.10 Compare with `v1-laptop`. *Check: all scenario tests pass, ceremony detection is still 126 of 151, and the times of both versions are written down.*

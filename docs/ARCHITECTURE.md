@@ -69,7 +69,11 @@ backend/
     runner.py          pipeline runner
     storage.py         the only code that reads and writes photo files (S3)
     database.py        PostgreSQL and pgvector
+    tables.py          the PostgreSQL tables
+    jobs.py            sends work to the two queues
     worker.py          Celery: starts the pipeline runner for each job
+    prepare.py         updates the tables and makes the bucket
+    watch.py           logs, metrics and request IDs
     ai_client.py       Groq, Gemini backup, retry, cache
     models.py          Pydantic models
     steps/             clean, embed, ceremony, repeats, people, story, layout, art_director

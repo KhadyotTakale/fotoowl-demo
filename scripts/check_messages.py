@@ -5,7 +5,6 @@ Run: uv run --project backend python scripts/check_messages.py
 """
 
 import sys
-import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -14,7 +13,6 @@ sys.path.insert(0, str(ROOT / "backend"))
 from app import config  # noqa: E402
 from app.ai_client import AiClient, AiUnavailable, BadAnswer  # noqa: E402
 from app.chat import ChosenAction, describe_album  # noqa: E402
-from app.database import Database  # noqa: E402
 from app.models import Album, Box, Ceremony, FaceRef, Person, Photo  # noqa: E402
 from app.steps.layout import make_page  # noqa: E402
 
@@ -65,23 +63,32 @@ def sample_facts() -> str:
     return describe_album(album, photos, people, PAGE)
 
 
+class Nothing:
+    """Saves no answers, so every check asks the AI again."""
+
+    def cached_answer(self, key: str) -> str | None:
+        return None
+
+    def cache_answer(self, key: str, answer: str) -> None:
+        pass
+
+
 def main() -> None:
     keys = (config.settings.groq_api_key, config.settings.gemini_api_key)
     if not any(key.get_secret_value() for key in keys):
         sys.exit("There are no keys in .env, so nothing was checked.")
     facts, correct = sample_facts(), 0
-    with tempfile.TemporaryDirectory() as folder:
-        ai = AiClient(Database(Path(folder) / "check.db"))
-        for message, expected in MESSAGES:
-            question = f"{facts}\n\nMessage: {message}"
-            try:
-                answer = ai.ask(config.TEXT_MODEL, config.CHAT_PROMPT, question, ChosenAction)
-                got = answer.model_dump(mode="json")
-            except (AiUnavailable, BadAnswer) as error:
-                got = {"action": f"no answer ({type(error).__name__})"}
-            right = all(got.get(key) == value for key, value in expected.items())
-            correct += right
-            print(f"{'right' if right else 'WRONG'}  {message}\n       {got}")
+    ai = AiClient(Nothing())
+    for message, expected in MESSAGES:
+        question = f"{facts}\n\nMessage: {message}"
+        try:
+            answer = ai.ask(config.TEXT_MODEL, config.CHAT_PROMPT, question, ChosenAction)
+            got = answer.model_dump(mode="json")
+        except (AiUnavailable, BadAnswer) as error:
+            got = {"action": f"no answer ({type(error).__name__})"}
+        right = all(got.get(key) == value for key, value in expected.items())
+        correct += right
+        print(f"{'right' if right else 'WRONG'}  {message}\n       {got}")
     print(f"\n{correct} of {len(MESSAGES)} messages gave the right action")
 
 

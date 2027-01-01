@@ -1,13 +1,14 @@
 import time
-from collections.abc import Callable, Iterator
+from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
-from fastapi import FastAPI
+from conftest import StartApp
 from fastapi.testclient import TestClient
-from helpers import FakeEmbedder, jpg, no_ai, zip_of
+from helpers import FakeEmbedder, jpg, zip_of
 
-from app.main import create_app as real_app
+from app.database import Database
+from app.jobs import send_unfinished
 from app.models import Box
 from app.steps.faces import FoundFace
 
@@ -19,9 +20,8 @@ FILES = {
 }
 
 
-def create_app(folder: Path, load_embedder: Callable) -> FastAPI:
-    face = FoundFace(Box(x=0.4, y=0.3, w=0.2, h=0.3))
-    return real_app(folder, load_embedder, lambda image: [face], (no_ai, no_ai))
+def one_face(image: object) -> list[FoundFace]:
+    return [FoundFace(Box(x=0.4, y=0.3, w=0.2, h=0.3))]
 
 
 @pytest.fixture
@@ -30,8 +30,8 @@ def embedder() -> FakeEmbedder:
 
 
 @pytest.fixture
-def client(tmp_path: Path, embedder: FakeEmbedder) -> Iterator[TestClient]:
-    with TestClient(create_app(tmp_path, lambda: embedder)) as client:
+def client(start_app: StartApp, embedder: FakeEmbedder) -> Iterator[TestClient]:
+    with TestClient(start_app(lambda: embedder, one_face)) as client:
         yield client
 
 
@@ -85,7 +85,9 @@ def test_a_rerun_reuses_saved_embeddings(client: TestClient, embedder: FakeEmbed
     assert embedder.photos_seen == 3
 
 
-def test_continues_from_the_last_finished_step_after_a_restart(tmp_path: Path) -> None:
+def test_continues_from_the_last_finished_step_after_a_restart(
+    start_app: StartApp, database: Database
+) -> None:
     class Crash(BaseException):
         """Like the app being stopped: no error handling gets to run."""
 
@@ -93,21 +95,23 @@ def test_continues_from_the_last_finished_step_after_a_restart(tmp_path: Path) -
         def texts(self, texts: list[str]) -> None:
             raise Crash
 
-    with TestClient(create_app(tmp_path, Stopped)) as client:
+    with TestClient(start_app(Stopped, one_face)) as client:
         album_id = upload(client)
         time.sleep(0.5)
         status = client.get(f"/albums/{album_id}/status").json()
         assert (status["state"], status["done_steps"]) == ("running", ["clean", "embed"])
 
     embedder = FakeEmbedder()
-    with TestClient(create_app(tmp_path, lambda: embedder)) as client:
+    app = start_app(lambda: embedder, one_face)
+    send_unfinished(database, app.state.jobs)
+    with TestClient(app) as client:
         assert wait(client, album_id)["state"] == "ready"
     assert embedder.photos_seen == 0
 
 
-def test_a_failed_step_is_reported_and_can_be_tried_again(tmp_path: Path) -> None:
+def test_a_failed_step_is_reported_and_can_be_tried_again(start_app: StartApp) -> None:
     embedders = [None, FakeEmbedder(), FakeEmbedder()]
-    with TestClient(create_app(tmp_path, lambda: embedders.pop(0))) as client:
+    with TestClient(start_app(lambda: embedders.pop(0), one_face)) as client:
         album_id = upload(client)
         status = wait(client, album_id)
         assert (status["state"], status["step"]) == ("failed", "embed")
@@ -143,9 +147,9 @@ def test_an_album_is_made_even_without_an_ai(client: TestClient) -> None:
 
 
 def test_a_failed_build_keeps_the_last_good_album(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    start_app: StartApp, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    app = create_app(tmp_path, FakeEmbedder)
+    app = start_app(FakeEmbedder, one_face)
     with TestClient(app) as client:
         album_id = upload(client)
         wait(client, album_id)

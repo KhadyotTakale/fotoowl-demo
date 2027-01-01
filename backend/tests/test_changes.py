@@ -6,17 +6,16 @@ import zipfile
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from io import BytesIO
-from pathlib import Path
 from threading import Event
 
 import pytest
+from conftest import StartApp
 from fastapi.testclient import TestClient
-from helpers import FakeEmbedder, jpg, no_ai, zip_of
+from helpers import FakeEmbedder, jpg, no_ai, numbers_of, zip_of
 from PIL import Image
 
 from app import config
 from app.database import Database
-from app.main import create_app
 from app.models import AlbumPage
 
 
@@ -59,8 +58,8 @@ def ai() -> Ai:
 
 
 @pytest.fixture
-def client(tmp_path: Path, ai: Ai) -> Iterator[TestClient]:
-    app = create_app(tmp_path, FakeEmbedder, lambda image: [], (ai, no_ai), fake_camera)
+def client(start_app: StartApp, ai: Ai) -> Iterator[TestClient]:
+    app = start_app(askers=(ai, no_ai), camera=fake_camera)
     with TestClient(app) as client:
         yield client
 
@@ -151,7 +150,7 @@ def test_a_search_with_no_match_changes_nothing(
     client: TestClient, ai: Ai, album_id: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(config, "MIN_SEARCH_SIMILARITY", 2)
-    monkeypatch.setattr(FakeEmbedder, "texts", lambda self, texts: [[1, 0, 0, 0, 0, 0]])
+    monkeypatch.setattr(FakeEmbedder, "texts", lambda self, texts: [numbers_of("haldi")])
     ai.next_answers = [{**ADD, "search": "a dog"}]
     assert say(client, album_id)["reply"] == "I found no photo that fits."
 
@@ -223,7 +222,7 @@ def test_the_next_best_photo_is_not_passed_off_as_a_match(
         pairs = [(number, score) for number, score in enumerate(likeness, 1) if score >= 0.2]
         return sorted(pairs, key=lambda pair: -pair[1])
 
-    monkeypatch.setattr("app.chat.rank_photos", ranked)
+    monkeypatch.setattr("app.chat.ChatEditor._search", lambda *_: ranked)
     ai.next_answers = [{**ADD, "search": "the sacred fire"}]
     assert say(client, album_id)["reply"] == reply
     assert pages(client, album_id)[0] == expected
@@ -311,10 +310,8 @@ def test_a_correction_is_remembered_until_the_album_is_updated(
 
 
 def test_a_typed_change_never_claims_a_change_that_a_rebuild_replaced(
-    tmp_path: Path, client: TestClient, ai: Ai, album_id: str
+    database: Database, client: TestClient, ai: Ai, album_id: str
 ) -> None:
-    database = Database(tmp_path / "app.db")
-
     def answer_during_a_rebuild(model: str, system: str, question: str, image: object) -> str:
         database.set_state(album_id, "running", step="build")
         return json.dumps(ADD)

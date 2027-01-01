@@ -1,5 +1,3 @@
-from pathlib import Path
-
 import pytest
 from helpers import no_ai
 from pydantic import BaseModel
@@ -22,11 +20,6 @@ class Asker:
     def __call__(self, *question: object) -> str:
         self.calls += 1
         return self.answers.pop(0)
-
-
-@pytest.fixture
-def database(tmp_path: Path) -> Database:
-    return Database(tmp_path / "app.db")
 
 
 def test_the_same_question_twice_makes_one_request(database: Database) -> None:

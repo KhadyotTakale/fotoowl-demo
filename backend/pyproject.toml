@@ -4,6 +4,9 @@ version = "0.1.0"
 description = "Backend of the AI Wedding Album Maker"
 requires-python = ">=3.12,<3.13"
 dependencies = [
+    "alembic>=1.20.1",
+    "boto3>=1.45.11",
+    "celery[redis]>=5.7.0",
     "fastapi>=0.170.8",
     "google-genai>=3.12.0",
     "groq>=1.7.0",
@@ -11,11 +14,15 @@ dependencies = [
     "numpy>=2.6.0",
     "open-clip-torch>=4.3.0",
     "opencv-python-headless>=5.1.0.95",
+    "pgvector>=0.5.1",
     "pillow>=13.0.0",
     "playwright>=1.66.1",
+    "prometheus-client>=0.27.0",
+    "psycopg[binary]>=3.3.11",
     "pydantic-settings>=2.16.4",
     "python-multipart>=0.0.37",
     "scikit-learn>=1.10.0",
+    "sqlalchemy>=2.1.10",
     "torch>=2.16.0",
     "uvicorn[standard]>=0.58.0",
 ]

@@ -59,7 +59,12 @@ Run these from the project folder.
 | Add keys | `cp .env.example .env`, then fill it in |
 | Download the models (about 650 MB) | `uv run --project backend python scripts/download_models.py` |
 | Check every AI model | `uv run --project backend python scripts/check_ai.py photo_with_a_face.jpg` |
-| Start the backend | `cd backend && uv run uvicorn app.main:app --reload` |
+| Start PostgreSQL, Redis and S3 | `docker compose up -d --wait` |
+| Make or update the tables and the bucket | `cd backend && uv run python -m app.prepare` |
+| Add a migration after changing `tables.py` | `cd backend && uv run alembic revision --autogenerate -m "What changed"`, then read it |
+| Start the API | `cd backend && uv run uvicorn app.main:app --reload` |
+| Start the photo worker | `cd backend && uv run celery -A app.worker worker --pool solo --queues photos --hostname photos@%h` |
+| Start the art director's worker | `cd backend && uv run celery -A app.worker worker --pool solo --queues review --hostname review@%h` |
 | Start the frontend | `cd frontend && npm run dev`, then open http://localhost:3000 |
 | Download the demo photos | `uv run --project backend python scripts/download_demo_photos.py` |
 | Put times into the demo photos | `uv run --project backend python scripts/write_photo_times.py` |

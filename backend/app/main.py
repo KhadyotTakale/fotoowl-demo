@@ -1,16 +1,16 @@
 """API endpoints."""
 
-import shutil
+import logging
+import tempfile
 import uuid
 import zipfile
-from collections.abc import AsyncIterator, Callable
-from concurrent.futures import ThreadPoolExecutor
-from contextlib import asynccontextmanager
+from collections.abc import Callable, Iterable
 from pathlib import Path
-from typing import Annotated, Literal
+from typing import Annotated, BinaryIO, Literal
 
 from fastapi import FastAPI, File, HTTPException, UploadFile
-from fastapi.responses import FileResponse, Response
+from fastapi.responses import Response, StreamingResponse
+from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
 from pydantic import BaseModel
 
 from app import config
@@ -18,6 +18,7 @@ from app.ai_client import AiClient, Asker, ask_gemini, ask_groq
 from app.chat import ChatEditor
 from app.checks import BadZip, check_zip, explain_no_photos
 from app.database import Database
+from app.jobs import BUILD, PRINT, REVIEW, STEPS, CeleryJobs, Jobs
 from app.models import (
     ActionRequest,
     Album,
@@ -36,49 +37,48 @@ from app.models import (
     Sample,
     SoftPhoto,
 )
-from app.runner import BUILD, PRINT, REVIEW, Runner
 from app.steps.embed import Embedder, load_clip
-from app.steps.faces import FaceFinder, crop_face, find_faces
+from app.steps.faces import crop_face
 from app.steps.people import name_person, remove_face
-from app.steps.picture import OpenCamera, open_camera
 from app.steps.printing import find_soft_photos
-from app.storage import Storage
+from app.storage import Storage, zip_photos
+from app.watch import Watch, set_up_logs
+
+log = logging.getLogger(__name__)
+
+# A photo never changes, so the browser may keep it. Nobody in between may.
+KEEP = {"Cache-Control": "private, max-age=86400"}
+JPG = "image/jpeg"
 
 
 class Health(BaseModel):
     status: Literal["ok"] = "ok"
 
 
+class Ready(BaseModel):
+    """ "ok", or the kind of error, for each service."""
+
+    database: str
+    queue: str
+    photos: str
+
+
 def create_app(
-    data_dir: Path | None = None,
+    database: Database | None = None,
+    storage: Storage | None = None,
+    jobs: Jobs | None = None,
     load_embedder: Callable[[], Embedder] = load_clip,
-    face_finder: FaceFinder = find_faces,
     askers: tuple[Asker, Asker] = (ask_groq, ask_gemini),
-    camera: OpenCamera = open_camera,
+    data_dir: Path | None = None,
 ) -> FastAPI:
-    data_dir = data_dir or config.settings.data_dir
-    database = Database(data_dir / "app.db")
-    storage = Storage(data_dir)
-    ai = AiClient(database, *askers)
-    runner = Runner(database, storage, load_embedder, face_finder, ai, camera)
-    chat = ChatEditor(database, storage, load_embedder, ai)
+    database = database or Database()
+    storage = storage or Storage()
+    jobs = jobs or CeleryJobs()
+    chat = ChatEditor(database, load_embedder, AiClient(database, *askers))
 
-    @asynccontextmanager
-    async def lifespan(app: FastAPI) -> AsyncIterator[None]:
-        # One worker: two albums at once would fight over the Mac's memory.
-        app.state.worker = ThreadPoolExecutor(max_workers=1)
-        # The art director mostly waits for the online AI, so nobody else should wait for it.
-        app.state.reviewer = ThreadPoolExecutor(max_workers=1)
-        for album_id in database.unfinished_albums():
-            worker_for(find_album(album_id).step).submit(runner.run, album_id)
-        yield
-        app.state.reviewer.shutdown(wait=False, cancel_futures=True)
-        app.state.worker.shutdown(wait=False, cancel_futures=True)
-
-    app = FastAPI(title="AI Wedding Album Maker", lifespan=lifespan)
-
-    def worker_for(step: str | None) -> ThreadPoolExecutor:
-        return app.state.reviewer if step == REVIEW else app.state.worker
+    app = FastAPI(title="AI Wedding Album Maker")
+    app.state.jobs = jobs
+    app.add_middleware(Watch)
 
     def find_album(album_id: str) -> AlbumStatus:
         status = database.status(album_id)
@@ -91,6 +91,23 @@ def create_app(
         """Tell the frontend that the backend is running."""
         return Health()
 
+    @app.get("/health/ready")
+    def ready(response: Response) -> Ready:
+        """Can the app reach everything it needs?"""
+        found = {}
+        for name, service in (("database", database), ("queue", jobs), ("photos", storage)):
+            try:
+                service.check()
+                found[name] = "ok"
+            except Exception as error:
+                found[name] = type(error).__name__
+                response.status_code = 503
+        return Ready(**found)
+
+    @app.get("/metrics")
+    def metrics() -> Response:
+        return Response(generate_latest(), media_type=CONTENT_TYPE_LATEST)
+
     @app.get("/albums")
     def list_albums() -> list[AlbumCard]:
         """The user's newest albums, so nobody needs to remember an address."""
@@ -99,7 +116,6 @@ def create_app(
     @app.post("/albums", status_code=202)
     def create_album(file: Annotated[list[UploadFile], File()]) -> AlbumCreated:
         """Takes one ZIP, or the photos themselves."""
-        album_id = uuid.uuid4().hex[:12]
         photos = [
             item for item in file if (item.filename or "").lower().endswith(config.PHOTO_ENDINGS)
         ]
@@ -111,24 +127,41 @@ def create_app(
             heic = "HEIC" in explain_no_photos(others)
             wanted = "Choose one ZIP, or only JPG and PNG photos."
             raise HTTPException(400, explain_no_photos(others) if heic else wanted)
-        if photos:
-            named = ((item.filename or "photo.jpg", item.file) for item in photos)
-            storage.save_photos_as_upload(album_id, named)
-        else:
-            storage.save_upload(album_id, file[0].file)
-        return start_album(album_id)
+        if not photos:
+            return start_album(file[0].file)
+        with tempfile.TemporaryFile() as archive:
+            zip_photos(archive, ((item.filename or "photo.jpg", item.file) for item in photos))
+            return start_album(archive)
 
-    def start_album(album_id: str, credit: Credit | None = None) -> AlbumCreated:
+    def start_album(archive: BinaryIO, credit: Credit | None = None) -> AlbumCreated:
         try:
-            check_zip(storage.upload_path(album_id))
+            check_zip(archive)
         except BadZip as problem:
-            shutil.rmtree(storage.upload_path(album_id).parent)
             raise HTTPException(400, str(problem)) from problem
+        album_id = uuid.uuid4().hex[:12]
+        storage.save_upload(album_id, archive)
         database.create_album(album_id, credit)
-        app.state.worker.submit(runner.run, album_id)
+        send(album_id, None)
         return AlbumCreated(album_id=album_id)
 
-    sample_file = data_dir / config.SAMPLE_FILE
+    def send(album_id: str, step: str | None) -> None:
+        """Give the work to a worker. If that fails, the album must not wait forever."""
+        try:
+            jobs.send(album_id, step)
+        except Exception as error:
+            log.exception("The job could not be sent")
+            message = "The work could not be started. Please try again."
+            state = "ready" if step in (REVIEW, PRINT) else "failed"
+            database.set_state(album_id, state, step if state == "failed" else None, message)
+            raise HTTPException(503, message) from error
+
+    def start(album_id: str, step: str, forget: Iterable[str] = ()) -> AlbumStatus:
+        if not database.start(album_id, step, forget):
+            raise HTTPException(409, "This album is still being processed")
+        send(album_id, step)
+        return find_album(album_id)
+
+    sample_file = (data_dir or config.settings.data_dir) / config.SAMPLE_FILE
     sample_credit = Credit(**config.SAMPLE_CREDIT)
 
     @app.get("/sample")
@@ -144,10 +177,8 @@ def create_app(
     def create_sample_album() -> AlbumCreated:
         if not sample_file.exists():
             raise HTTPException(404, "The sample photos are not on this computer")
-        album_id = uuid.uuid4().hex[:12]
         with sample_file.open("rb") as file:
-            storage.save_upload(album_id, file)
-        return start_album(album_id, sample_credit)
+            return start_album(file, sample_credit)
 
     @app.get("/albums/{album_id}/status")
     def album_status(album_id: str) -> AlbumStatus:
@@ -157,16 +188,12 @@ def create_app(
     def rerun(album_id: str, from_step: str | None = None) -> AlbumStatus:
         """Try a failed album again, or repeat the work from one step."""
         status = find_album(album_id)
-        if status.state == "running":
-            raise HTTPException(409, "This album is still being processed")
         if from_step is None and status.step == BUILD:
             return build(album_id)
-        step = from_step or status.step or next(reversed(runner.steps))
-        if step not in runner.steps:
-            raise HTTPException(422, f"Unknown step. Choose from: {', '.join(runner.steps)}")
-        runner.restart_from(album_id, step)
-        app.state.worker.submit(runner.run, album_id)
-        return find_album(album_id)
+        step = from_step or status.step or STEPS[-1]
+        if step not in STEPS:
+            raise HTTPException(422, f"Unknown step. Choose from: {', '.join(STEPS)}")
+        return start(album_id, step, forget=STEPS[STEPS.index(step) :])
 
     @app.get("/albums/{album_id}/photos")
     def list_photos(album_id: str) -> list[Photo]:
@@ -174,21 +201,22 @@ def create_app(
         return database.photos(album_id)
 
     @app.get("/albums/{album_id}/photos/{photo_id}/image")
-    def photo_image(album_id: str, photo_id: int) -> FileResponse:
+    def photo_image(album_id: str, photo_id: int) -> Response:
         find_album(album_id)
-        path = storage.small_path(album_id, photo_id)
-        if not path.exists():
-            raise HTTPException(404, "Photo not found")
-        return FileResponse(path, media_type="image/jpeg")
+        try:
+            return Response(storage.small_file(album_id, photo_id), media_type=JPG, headers=KEEP)
+        except FileNotFoundError as error:
+            raise HTTPException(404, "Photo not found") from error
 
     @app.get("/albums/{album_id}/photos/{photo_id}/original")
-    def original_photo(album_id: str, photo_id: int) -> FileResponse:
+    def original_photo(album_id: str, photo_id: int) -> Response:
         """Used only for print."""
         find_album(album_id)
         try:
-            return FileResponse(storage.original_path(album_id, photo_id))
+            data, kind = storage.original_file(album_id, photo_id)
         except FileNotFoundError as error:
             raise HTTPException(404, "Photo not found") from error
+        return Response(data, media_type=kind, headers=KEEP)
 
     @app.get("/albums/{album_id}/photos/{photo_id}/faces/{face}")
     def face_image(album_id: str, photo_id: int, face: int) -> Response:
@@ -197,7 +225,7 @@ def create_app(
         if photo is None or not 0 <= face < len(photo.faces):
             raise HTTPException(404, "Face not found")
         picture = crop_face(storage.read_small(album_id, photo_id), photo.faces[face])
-        return Response(picture, media_type="image/jpeg")
+        return Response(picture, media_type=JPG)
 
     def change_people(
         album_id: str, change: Callable[[list[Person]], list[Person]]
@@ -245,13 +273,9 @@ def create_app(
     def build(album_id: str) -> AlbumStatus:
         """Plan and lay out the album."""
         status = find_album(album_id)
-        if status.state == "running":
-            raise HTTPException(409, "This album is still being processed")
-        if len(status.done_steps) < len(runner.steps):
+        if status.state != "running" and len(status.done_steps) < len(STEPS):
             raise HTTPException(409, "The photos are not sorted yet")
-        database.set_state(album_id, "running", step=BUILD)
-        app.state.worker.submit(runner.build, album_id)
-        return find_album(album_id)
+        return start(album_id, BUILD)
 
     def finished_album(album_id: str) -> Album:
         """The album, if it is made and nothing is changing it right now."""
@@ -259,31 +283,28 @@ def create_app(
             raise HTTPException(409, "This album is still being processed")
         return latest_album(album_id)
 
-    def start_job(album_id: str, step: str) -> AlbumStatus:
-        finished_album(album_id)
-        database.set_state(album_id, "running", step=step)
-        worker_for(step).submit(runner.jobs[step], album_id)
-        return find_album(album_id)
-
     @app.post("/albums/{album_id}/review", status_code=202)
     def review(album_id: str) -> AlbumStatus:
         """Let the art director improve the album."""
-        return start_job(album_id, REVIEW)
+        finished_album(album_id)
+        return start(album_id, REVIEW)
 
     @app.post("/albums/{album_id}/print", status_code=202)
     def print_album(album_id: str) -> AlbumStatus:
         """Make the print JPGs. Pages that were printed before are not made again."""
         album = finished_album(album_id)
-        if storage.print_path(album_id, album.fingerprint()).exists():
+        if storage.has_print(album_id, album.fingerprint()):
             return find_album(album_id)
-        return start_job(album_id, PRINT)
+        return start(album_id, PRINT)
 
     @app.get("/albums/{album_id}/print")
-    def print_files(album_id: str) -> FileResponse:
-        path = storage.print_path(album_id, latest_album(album_id).fingerprint())
-        if not path.exists():
+    def print_files(album_id: str) -> StreamingResponse:
+        name = latest_album(album_id).fingerprint()
+        if not storage.has_print(album_id, name):
             raise HTTPException(404, "Make the print files first")
-        return FileResponse(path, media_type="application/zip", filename="album-print.zip")
+        headers = {"Content-Disposition": 'attachment; filename="album-print.zip"'}
+        file = storage.stream_print(album_id, name)
+        return StreamingResponse(file, media_type="application/zip", headers=headers)
 
     @app.get("/albums/{album_id}/print/soft-photos")
     def soft_photos(album_id: str) -> list[SoftPhoto]:
@@ -296,15 +317,12 @@ def create_app(
         return database.reviews(album_id)
 
     @app.get("/albums/{album_id}/reviews/{name}")
-    def review_picture(album_id: str, name: str) -> FileResponse:
+    def review_picture(album_id: str, name: str) -> Response:
         find_album(album_id)
         try:
-            path = storage.picture_path(album_id, name)
-        except ValueError as error:
+            return Response(storage.picture_file(album_id, name), media_type=JPG, headers=KEEP)
+        except (ValueError, FileNotFoundError) as error:
             raise HTTPException(404, "Picture not found") from error
-        if not path.exists():
-            raise HTTPException(404, "Picture not found")
-        return FileResponse(path, media_type="image/jpeg")
 
     @app.post("/albums/{album_id}/chat")
     def change_by_typing(album_id: str, message: ChatMessage) -> ChatAnswer:
@@ -334,4 +352,5 @@ def create_app(
     return app
 
 
+set_up_logs()
 app = create_app()

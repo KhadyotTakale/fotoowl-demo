@@ -1,12 +1,14 @@
 """Compare the app's answers on the demo photos with docs/demo_photos.csv.
 
 These photos are used to choose the settings, so the result is not the app's accuracy.
+Needs the S3 server: docker compose up -d --wait
 Run: uv run --project backend python scripts/compare_demo.py
 """
 
 import csv
 import sys
 import tempfile
+import uuid
 import zipfile
 from pathlib import Path
 
@@ -45,14 +47,19 @@ def show_ceremonies(photos: list[Photo], correct: list[str], name: str) -> None:
 def main() -> None:
     with (ROOT / "docs" / "demo_photos.csv").open(encoding="utf-8", newline="") as file:
         rows = list(csv.DictReader(file))
-    with tempfile.TemporaryDirectory() as folder:
-        storage = Storage(Path(folder))
-        with zipfile.ZipFile(storage.upload_path("demo"), "w") as archive:
-            for row in rows:
-                archive.write(ROOT / "data" / "demo_timed" / row["file"], row["file"])
+    storage = Storage(f"check-{uuid.uuid4().hex[:12]}")
+    storage.make_bucket()
+    try:
+        with tempfile.TemporaryFile() as file:
+            with zipfile.ZipFile(file, "w") as archive:
+                for row in rows:
+                    archive.write(ROOT / "data" / "demo_timed" / row["file"], row["file"])
+            storage.save_upload("demo", file)
         photos, _ = clean_photos("demo", storage)
         clip = load_clip()
         vectors = clip.images(storage.read_small("demo", photo.id) for photo in photos)
+    finally:
+        storage.delete_bucket()
 
     scores = score_ceremonies(vectors, clip)
     for photo, found in zip(photos, scores, strict=True):

@@ -17,9 +17,23 @@ class Settings(BaseSettings):
     groq_api_key: SecretStr = SecretStr("")
     gemini_api_key: SecretStr = SecretStr("")
     data_dir: Path = ROOT / "data"
+    # These match compose.yaml, which is only for this computer. A server sets its own.
+    database_url: SecretStr = SecretStr("postgresql+psycopg://album:album@127.0.0.1:5433/album")
+    redis_url: SecretStr = SecretStr("redis://127.0.0.1:6380/0")
+    metrics_port: int = 0  # where a worker shows its metrics. 0 means nowhere
+    metrics_host: str = "127.0.0.1"
+    s3_endpoint: str = "http://127.0.0.1:8333"  # empty means Amazon itself
+    s3_region: str = "us-east-1"
+    s3_bucket: str = "wedding-albums"
+    s3_access_key: SecretStr = SecretStr("album")
+    s3_secret_key: SecretStr = SecretStr("album-secret")
 
 
 settings = Settings()
+
+DATABASE_CONNECTIONS = 10  # kept open for each program. It may open as many again when busy
+CONNECT_SECONDS = 5
+JOB_LOST_SECONDS = 6 * 3600  # a job that is not finished by then is given to another worker
 
 # Models on the Mac
 CLIP_MODEL = "ViT-B-32"

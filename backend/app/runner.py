@@ -8,6 +8,7 @@ import numpy as np
 
 from app.ai_client import AiClient
 from app.database import Database
+from app.jobs import BUILD, PRINT, REVIEW, STEPS
 from app.models import Album, FaceRef, Look, Photo
 from app.steps.art_director import improve_page
 from app.steps.ceremony import decide_ceremonies, score_ceremonies
@@ -21,6 +22,7 @@ from app.steps.printing import for_print
 from app.steps.repeats import find_repeats
 from app.steps.story import plan_story
 from app.storage import Storage
+from app.watch import about, measured_step
 
 log = logging.getLogger(__name__)
 
@@ -32,9 +34,6 @@ CEREMONY_FIELDS = {
     "needs_review",
 }
 REPEAT_FIELDS = {"repeat_group", "is_spare"}
-BUILD = "build"
-REVIEW = "review"
-PRINT = "print"
 
 
 class Runner:
@@ -61,6 +60,7 @@ class Runner:
             "faces": self._faces,
             "people": self._people,
         }
+        assert tuple(self.steps) == STEPS
         self.jobs: dict[str, Callable[[str], None]] = {
             BUILD: self.build,
             REVIEW: self.review,
@@ -68,9 +68,13 @@ class Runner:
         }
 
     def run(self, album_id: str) -> None:
-        """Run the steps that are not done yet."""
+        """Run what is not done yet. A job that is sent twice does nothing the second time."""
+        with about(album_id=album_id), self.database.one_at_a_time("work", album_id):
+            self._run(album_id)
+
+    def _run(self, album_id: str) -> None:
         status = self.database.status(album_id)
-        if status is None:
+        if status is None or status.state != "running":
             return
         if status.step in self.jobs:  # the app was stopped during this job
             self.jobs[status.step](album_id)
@@ -80,7 +84,8 @@ class Runner:
                 continue
             self.database.set_state(album_id, "running", step=name)
             try:
-                step(album_id)
+                with measured_step(name):
+                    step(album_id)
             except NoPhotos as reason:
                 self.database.set_state(album_id, "failed", step=name, error=str(reason))
                 return
@@ -98,7 +103,8 @@ class Runner:
         outdated = self.database.status(album_id).outdated
         self.database.set_outdated(album_id, False)  # a correction from now on counts again
         try:
-            self.database.add_version(self._make_album(album_id))
+            with measured_step(BUILD):
+                self.database.add_version(self._make_album(album_id))
             self.database.replace_reviews(album_id, [], None)  # they were about the old pages
         except Exception:
             log.exception("Album %s could not be built", album_id)
@@ -145,7 +151,8 @@ class Runner:
         """Do extra work on a finished album. On failure the album stays ready, with a message."""
         self.database.set_state(album_id, "running", step=step)
         try:
-            work(self.database.latest_album(album_id))
+            with measured_step(step):
+                work(self.database.latest_album(album_id))
         except Exception:
             log.exception("Album %s: %s failed", album_id, step)
             self.database.set_state(album_id, "ready", error=failed)
@@ -197,11 +204,6 @@ class Runner:
             last_template = page.template
         return Album(album_id=album_id, planned_by="ai" if by_ai else "rules", pages=pages)
 
-    def restart_from(self, album_id: str, step: str) -> None:
-        names = list(self.steps)
-        self.database.forget_steps(album_id, names[names.index(step) :])
-        self.database.set_state(album_id, "running", step=step)
-
     def _clean(self, album_id: str) -> None:
         photos, skipped = clean_photos(album_id, self.storage)
         chosen = {
@@ -217,11 +219,11 @@ class Runner:
 
     def _embed(self, album_id: str) -> None:
         ids = [photo.id for photo in self.database.photos(album_id)]
-        saved = self.storage.read_embeddings(album_id)
+        saved = self.database.embeddings(album_id)
         if saved and saved[0] == ids:
             return
         images = (self.storage.read_small(album_id, photo_id) for photo_id in ids)
-        self.storage.save_embeddings(album_id, ids, self.load_embedder().images(images))
+        self.database.save_embeddings(album_id, ids, self.load_embedder().images(images))
 
     def _ceremony(self, album_id: str) -> None:
         photos, vectors = self._photos_and_vectors(album_id)
@@ -247,20 +249,17 @@ class Runner:
                 if face.numbers is not None:
                     refs.append(FaceRef(photo_id=photo.id, face=place))
                     numbers.append(face.numbers)
-        self.storage.save_face_numbers(album_id, refs, np.array(numbers))
+        self.database.save_face_numbers(album_id, refs, np.array(numbers))
 
     def _people(self, album_id: str) -> None:
-        saved = self.storage.read_face_numbers(album_id)
-        if saved is None:
-            raise RuntimeError("The faces do not have numbers yet")
-        refs, numbers = saved
+        refs, numbers = self.database.face_numbers(album_id)
         self.database.change_people(
             album_id, lambda old: old if still_fits(old, refs) else group_faces(refs, numbers)
         )
 
     def _photos_and_vectors(self, album_id: str) -> tuple[list[Photo], np.ndarray]:
         photos = self.database.photos(album_id)
-        saved = self.storage.read_embeddings(album_id)
+        saved = self.database.embeddings(album_id)
         if saved is None or saved[0] != [photo.id for photo in photos]:
             raise RuntimeError("The saved embeddings do not match the photos")
         return photos, saved[1]

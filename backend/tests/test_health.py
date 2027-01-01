@@ -1,12 +1,9 @@
-from pathlib import Path
-
+from conftest import StartApp
 from fastapi.testclient import TestClient
 
-from app.main import create_app
 
-
-def test_health_says_ok(tmp_path: Path) -> None:
-    response = TestClient(create_app(tmp_path)).get("/health")
+def test_health_says_ok(start_app: StartApp) -> None:
+    response = TestClient(start_app()).get("/health")
 
     assert response.status_code == 200
     assert response.json() == {"status": "ok"}
