@@ -1,11 +1,17 @@
 # Architecture
 
+**This describes the setup we are moving to in phase 9.** The ticked tasks of phase 9 in `docs/PHASES.md` show which parts are built. The version before the move, with SQLite, files and threads, is saved as the Git tag `v1-laptop`.
+
 ## The parts
 
 ```
 Next.js screen
       |
    FastAPI ------------ Request checks (safe ZIP, no double clicks)
+      |
+    Redis ------------- Waiting jobs, in two queues: photos and review
+      |
+Celery workers
       |
 Pipeline runner (plain code: runs each step in order and saves it)
       |
@@ -14,12 +20,15 @@ Pipeline runner (plain code: runs each step in order and saves it)
       +-- Art director agent -- page picture, Qwen, LangGraph loop
       +-- Chat editor --------- GPT-OSS, then action rules
 
-Shared by all: AI client (Groq, Gemini backup, answer cache), SQLite, storage module
-Beside it: page reviews, AI test suite
+Shared by all: AI client (Groq, Gemini backup, answer cache), PostgreSQL with pgvector,
+               storage module (S3)
+Beside it: logs and metrics, page reviews, AI test suite
 Result: page-turning album and print JPGs
 ```
 
 Only the art director is called an agent, because it checks its own work and tries again. The other three do one job and stop.
+
+The chat editor is the one AI part that answers inside the request, because the user is waiting for it.
 
 ## The whole flow
 
@@ -58,18 +67,20 @@ backend/
     config.py          models, prompts, thresholds
     checks.py          request checks
     runner.py          pipeline runner
-    storage.py         the only code that reads and writes photo files
-    database.py        SQLite
+    storage.py         the only code that reads and writes photo files (S3)
+    database.py        PostgreSQL and pgvector
+    worker.py          Celery: starts the pipeline runner for each job
     ai_client.py       Groq, Gemini backup, retry, cache
     models.py          Pydantic models
     steps/             clean, embed, ceremony, repeats, people, story, layout, art_director
     chat.py            message to action, search by meaning
     actions.py         apply_action
+  migrations/          Alembic: one file for each change to the tables
   tests/
-  eval/                AI test suite and results
 frontend/              Next.js: upload, results, people, album, chat, page templates
 scripts/               download models, check AI, write photo times
-data/                  photos and results, not in Git
+compose.yaml           starts all services with Docker
+data/                  demo and test photos, not in Git
 models/                downloaded AI models, not in Git
 docs/
 ```
@@ -79,7 +90,13 @@ docs/
 | Technology | Work | Why this one |
 |---|---|---|
 | FastAPI + Pydantic | API, background work, checking AI answers | All the AI code is Python |
-| SQLite | Photo details, faces, album versions | One file, no setup |
+| PostgreSQL | Photo details, people, album versions, saved AI answers | Many servers and workers can use it at the same time |
+| pgvector | Stores embeddings and finds similar ones with SQL | Embeddings stay next to the photo details, so one query can filter and rank. No second database to run |
+| SQLAlchemy + Alembic | Database access, and changing tables in numbered steps | Old data survives a change, and every computer gets the same tables |
+| SeaweedFS + `boto3` | Photos, page pictures and print files | Free S3 server on the laptop. `boto3` is Amazon's own library, so real S3 should mostly need new settings. MinIO's free version is no longer maintained |
+| Redis + Celery | Waiting jobs, and the workers that do them | Heavy work does not slow the API, and more workers can be added |
+| Docker Compose | Starts every service with one command | The same versions on every computer |
+| JSON logs + Prometheus metrics | Show what failed, what was slow and how often the AI was called | Standard tools. On AWS, CloudWatch could collect them |
 | Pillow | Rotate, resize, read time taken | Simple image work |
 | OpenCLIP `ViT-B-32`, `laion2b_s34b_b79k` | Embeddings for ceremony, repeats and search | Compares photos with words, no training needed |
 | OpenCV | Sharpness, and runs YuNet and SFace | Fast and local |
@@ -96,7 +113,7 @@ docs/
 
 Check the current model names and free limits in the Groq and Google consoles during phase 0. In December 2026, Groq's free plan was reported as 10 requests a minute and 100 a day for each model.
 
-OpenCLIP should use the Mac's GPU (`mps`) when available, and the CPU otherwise.
+OpenCLIP should use the Mac's GPU (`mps`) when available, and the CPU otherwise. Docker cannot use the Mac's GPU, so for the video the worker runs directly on the Mac.
 
 ## Rules for each step
 
@@ -113,8 +130,8 @@ All numbers are in the config file. They were chosen on the 41 demo photos with 
 ### 2. Embeddings
 
 - Run photos in batches and normalise every embedding to length 1.
-- Save them once per album. Steps 3 and 4 and the typed search reuse them.
-- Never compare an OpenCLIP embedding with a face embedding.
+- Save them once per album in PostgreSQL. Steps 3 and 4 and the typed search reuse them.
+- Never compare an OpenCLIP embedding with a face embedding. They have separate tables.
 
 ### 3. Ceremony
 
@@ -185,7 +202,7 @@ The score is the AI's own opinion, so it is not proof. Phase 6 checks it with re
 ### Typed changes
 
 - The LLM gets the message, a short text version of the album and the allowed actions. It returns one action as JSON.
-- Code finds photos by filtering on ceremony and people first, then ranking by similarity between the search words and the photo embeddings.
+- Code finds photos by filtering on ceremony and people first, then ranking by similarity between the search words and the photo embeddings. pgvector does the ranking in SQL.
 - Prefer photos not already used in the album.
 - If nothing fits, change nothing and tell the user why.
 - Each message has a `request_id`. The same ID returns the saved result and never applies the change twice.
@@ -247,19 +264,25 @@ The chat and the art director use the same actions, applied by the same code.
 
 The first photo in `photos` is the big one.
 
-**SQLite tables:** `albums`, `photos`, `faces`, `people`, `album_versions`, `page_reviews`, `ai_cache`, `chat_requests`. Embeddings are saved as one NumPy file per album.
+**PostgreSQL tables:** `albums`, `photos`, `people`, `album_versions`, `page_reviews`, `ai_cache`, `chat_requests`, `photo_embeddings` (512 numbers each) and `face_embeddings` (128 numbers each).
+
+- What we search or filter by gets its own column. The rest of a photo's details and each album version are stored as JSON.
+- We compare with every photo of one album, which is exact and fast for a few hundred photos. A faster, approximate index (HNSW) only makes sense when searching across very many photos.
 
 ## Where things are saved
 
 | What | On the Mac | If deployed (phase 8) |
 |---|---|---|
-| Original photos and print pages | Folders | Not online |
-| Small copies | Folder | Web copies on Vercel, in the Next.js `public` folder |
-| Photo details and album | SQLite | `photos.json` and `album.json` on Vercel and Render |
-| Embeddings | NumPy file | Copied to Render for search |
-| Changes | SQLite | The visitor's own browser |
+| Original photos and print pages | S3 (SeaweedFS) | Not online |
+| Small copies | S3 (SeaweedFS) | Web copies on Vercel, in the Next.js `public` folder |
+| Photo details and album | PostgreSQL | `photos.json` and `album.json` on Vercel and Render |
+| Embeddings | PostgreSQL, with pgvector | Copied to Render for search |
+| Changes | PostgreSQL | The visitor's own browser |
+| Waiting jobs | Redis | Not needed |
 
-SQLite stores where each photo is, not the photo itself. We use no paid cloud storage. For a real product with uploads, the storage module would move to a service such as Cloudflare R2, and SQLite to PostgreSQL.
+PostgreSQL stores the details of each photo, not the photo itself. We use no paid cloud storage.
+
+**On AWS, the same parts would be:** RDS for PostgreSQL, S3 for SeaweedFS, ElastiCache for Redis, containers for the API and workers, and CloudWatch for logs and metrics. We have not run it there.
 
 ## API
 
@@ -295,6 +318,8 @@ SQLite stores where each photo is, not the photo itself. We use no paid cloud st
 | Both AIs fail | Keep the last good album and show a clear message |
 | Bad AI answer | Reject it, ask once more, then use the simple fallback |
 | Same request sent twice | Return the first result |
+| Two requests start the same job together | One database update decides, so only one starts |
+| A worker stops in the middle of a job | The job is given out again and continues from the last finished step |
 
 Save every AI answer in `ai_cache`, using the model, prompt and input as the key, so repeated runs do not use up the free limit.
 
@@ -304,7 +329,13 @@ Save every AI answer in `ai_cache`, using the model, prompt and input as the key
 |---|---|
 | No LangChain | Simple LLM calls need only the provider's own library |
 | LangGraph only for the art director | It is the only part with a real loop |
-| No vector database | A few hundred photos fit in one NumPy array |
+| PostgreSQL and not SQLite | The API and the workers are separate programs that write at the same time |
+| pgvector and not a separate vector database | One database to run, and photo details and embeddings can be used in one query. For a single album NumPy was enough, and `v1-laptop` shows that |
+| Celery workers and not threads in the API | Heavy work does not slow down the API, and a restart of the API does not stop it |
+| Two queues | The art director mostly waits for the online AI, so a new upload should not wait for it |
+| No Kubernetes | Docker Compose is enough for one computer |
+| No MongoDB | PostgreSQL stores JSON as well |
+| No login yet | It is out of scope for the demo. A real product needs it, because anyone who can reach the API can see every album |
 | Not called RAG | We find photos by meaning, but no LLM writes an answer from them. The right name is semantic search |
 | Not called fine-tuning | We train a small model on top of OpenCLIP and do not change OpenCLIP. The right name is transfer learning |
-| Album versions in SQLite | The demo runs on one laptop. If we deploy to a free server that loses files, the browser will hold the album |
+| Album versions in PostgreSQL | Undo needs the older versions. If we deploy to a free server that loses files, the browser will hold the album |

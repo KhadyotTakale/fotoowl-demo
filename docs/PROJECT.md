@@ -41,7 +41,7 @@ We build **one style, Editorial**: large photos, clean text and plenty of white 
 
 - 41 open-licence photos of one real wedding, making an album of about 8 pages
 - Ceremonies: haldi, mehndi, shaadi, reception, bidaai, other
-- Runs on one Mac for one user
+- Runs on one Mac for one user, with the tools a real product would use: PostgreSQL, a job queue, S3 storage and Docker. This shows how it could grow, but we have not tested it with many users
 
 **Out of scope:** login, payments, mobile app, several users at once, video, and real FotoOwl integration.
 

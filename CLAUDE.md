@@ -30,13 +30,19 @@ Read `docs/PHASES.md` at the start of every session to see which phase is active
 - Save the result of every slow step. Re-running an album must reuse saved results.
 - Tests must not call Groq or Gemini. Use saved sample answers.
 - All photo saving and reading goes through one storage module. No other code opens photo files directly.
-- Prefer simple code. Do not add LangChain, a vector database, Docker or PostgreSQL.
+- Data: PostgreSQL with pgvector. Change tables only with an Alembic migration.
+- Photos: S3 through `boto3`, and only in the storage module. Locally this is SeaweedFS.
+- Long work runs in a Celery worker, never inside an API request.
+- Services start with Docker Compose. For speed on the Mac, the API, worker and website may run outside Docker.
+- Prefer simple code. Do not add LangChain, MongoDB or Kubernetes.
+- We are moving to this setup in phase 9. Its ticked tasks in `docs/PHASES.md` show which parts are built.
 
 ## Never do these
 
 - Never commit photos, `.env`, model files or the database. Add them to `.gitignore` in phase 0.
 - Never print or log API keys.
 - Never change or delete original photos. Work on copies.
+- Never connect to a real AWS account. The S3 server runs on the laptop.
 - Never use a service that needs a credit card or could charge money. Ask me first if one seems necessary.
 - Never send original photos to an online AI. Only text details and rendered album pages may be sent to Groq or Gemini.
 - Never invent test results or accuracy numbers. Report only what we measured, with the number of photos used.

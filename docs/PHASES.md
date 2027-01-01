@@ -2,19 +2,20 @@
 
 Each phase solves one part of the problem and ends with something that works. Do them in order, one at a time.
 
-**Active phases: 2, 4 and 5.** The code is written, and phase 3 is done. Unticked tasks still need a check with the real online AIs.
+**Active phase: 9.** Every feature of phases 0 to 7 is built. Their unticked tasks need a person: a look at the design, new photos, or the video.
 
 | Phase | Problem it solves | Status |
 |---|---|---|
-| 0. Setup | Nothing runs yet | [ ] |
+| 0. Setup | Nothing runs yet | [x] |
 | 1. Understand photos | The app has photos but does not know what is in them | [ ] |
 | 2. First album | Sorted photos are still not an album | [ ] |
-| 3. Know the people | The app does not know who the mother is | [ ] |
+| 3. Know the people | The app does not know who the mother is | [x] |
 | 4. Art director | Some pages look weak | [ ] |
-| 5. Change by typing | The family wants changes | [ ] |
+| 5. Change by typing | The family wants changes | [x] |
 | 6. Prove it | "It works well" is not proof | [ ] |
 | 7. Print and video | Nobody outside this laptop has seen it | [ ] |
 | 8. Deploy (optional) | People cannot try it themselves | [ ] |
+| 9. Production setup | It works for one user on one laptop, but could not grow | [ ] |
 
 **If time is short:** phases 0, 1, 2, 4 and 5, plus the video from phase 7.
 
@@ -215,7 +216,41 @@ Only after the video is finished. Use only free plans that need no credit card. 
 
 **Tasks**
 - [ ] 8.1 Export the sample album: web copies, `photos.json`, `album.json` and embeddings.
-- [ ] 8.2 Make the chat work without SQLite, by sending the album with each message.
+- [ ] 8.2 Make the chat work without a database, by sending the album with each message.
 - [ ] 8.3 Test the compressed text model's memory use on the Mac first. *Check: the whole backend stays under 512 MB. If not, deploy the album without chat.*
 - [ ] 8.4 Deploy with the Vercel command line, so the photos do not go into Git, and put FastAPI on Render.
 - [ ] 8.5 Say on the page that it is a sample album with open-licence photos, and credit each one with its author, licence and link.
+
+---
+
+## Phase 9: Production setup
+
+Done before phase 8. The screens and the AI steps stay the same. Login, request limits, Kubernetes, MongoDB and real AWS are left out.
+
+**Big problem:** SQLite, files on one disk and threads inside the API work for one user on one laptop. They do not work with more servers.
+
+| Smaller problem | Solution |
+|---|---|
+| Only one computer can use the SQLite file | PostgreSQL |
+| Changing a table could break old data | Alembic migrations |
+| Embeddings are in files, one per album | pgvector, in the same database |
+| A second server cannot see the photos | S3 storage, with SeaweedFS on the laptop |
+| Heavy work shares the API's process | Redis queue and Celery workers |
+| Two requests at the same moment can start a job twice | One atomic database update |
+| It is hard to see what failed or was slow | JSON logs, metrics and a health check |
+| Every computer is set up by hand | Docker Compose |
+
+**Tasks**
+- [x] 9.1 Save the version before the move as the Git tag `v1-laptop`. *Check: the tag is on GitHub.*
+- [ ] 9.2 Start PostgreSQL, Redis and SeaweedFS with Docker Compose. *Check: one command starts all three, and each reports that it is healthy.*
+- [ ] 9.3 Move all tables to PostgreSQL, with Alembic. *Check: all tests pass on a real PostgreSQL, here and on GitHub, and an empty database gets all its tables with one command.*
+- [ ] 9.4 Move photo and face embeddings to pgvector. *Check: "sacred fire" finds the same photos as before.*
+- [ ] 9.5 Move photo files to S3. *Check: an album works from upload to print, and an original can still not be overwritten.*
+- [ ] 9.6 Move the work to Celery, with one queue for photos and one for the art director. *Check: an upload finishes while the art director works, and a stopped worker's job continues.*
+- [ ] 9.7 Start each job with one atomic update. *Check: 20 requests at the same moment start one job.*
+- [ ] 9.8 Add JSON logs, `/metrics` and a health check for each service. *Check: one album can be followed through the logs by its ID, and no key or photo is in them.*
+- [ ] 9.9 Put the API, worker and website in Docker too. *Check: `docker compose up` on a clean copy makes the sample album.*
+- [ ] 9.10 Compare with `v1-laptop`. *Check: all scenario tests pass, ceremony detection is still 126 of 151, and the times of both versions are written down.*
+- [ ] 9.11 Update the README, `docs/NOTES.md` and the video script. *Check: they describe only what is built.*
+
+**Tests:** they use a real PostgreSQL, Redis and S3 server, and still never call Groq or Gemini.
